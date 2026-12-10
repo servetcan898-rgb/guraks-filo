@@ -7,6 +7,7 @@ import { ExportDropdown } from '../components/ui/ExportDropdown';
 import { exportToExcel } from '../utils/exportUtils';
 import { api } from '../services/api';
 import { computeFleetAlarms } from '../utils/alerts';
+import { useAuthStore } from '../store/authStore';
 
 type ApprovalStatus = 'Onay Bekliyor' | 'Onaylandı' | 'Reddedildi' | 'Masrafa İşlendi';
 
@@ -22,6 +23,8 @@ interface ApprovalRequest {
 }
 
 export const Documents = () => {
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'admin';
   const [activeTab, setActiveTab] = useState<'genel' | 'onay'>('onay');
   const [isAddModalOpen, setAddModalOpen] = useState(false);
   const [activeVehicles, setActiveVehicles] = useState<any[]>([]);
@@ -105,9 +108,37 @@ export const Documents = () => {
   };
 
   const handleExportExcel = () => {
+    if (activeTab === 'genel') {
+      const headers = ['Plaka', 'Marka / Model', 'Sigorta / Kasko Bitiş', 'Muayene Bitiş', 'Belge Durumu'];
+      const data = activeVehicles.map(v => {
+        const missing =
+          !v.insuranceDate && !v.inspectionDate
+            ? 'Poliçe ve Muayene Eksik'
+            : !v.insuranceDate
+              ? 'Sigorta / Kasko Eksik'
+              : !v.inspectionDate
+                ? 'Muayene Eksik'
+                : 'Tam';
+        return [
+          v.plate,
+          v.brand || '-',
+          v.insuranceDate ? new Date(v.insuranceDate).toLocaleDateString('tr-TR') : '-',
+          v.inspectionDate ? new Date(v.inspectionDate).toLocaleDateString('tr-TR') : '-',
+          missing,
+        ];
+      });
+      exportToExcel('Arac_Belgeleri_Takip', headers, data);
+      return;
+    }
     const headers = ['Tarih', 'Plaka', 'İşlem Tipi', 'Tutar (TL)', 'Proforma', 'Durum', 'Açıklama'];
     const data = approvals.map(a => [
-      new Date(a.date).toLocaleDateString('tr-TR'), a.plate, a.type, a.amount, a.proformaName, a.status, a.description
+      new Date(a.date).toLocaleDateString('tr-TR'),
+      a.plate,
+      a.type,
+      Number(a.amount || 0),
+      a.proformaName || '-',
+      a.status,
+      a.description || '-',
     ]);
     exportToExcel('Proforma_Onay_Listesi', headers, data);
   };
@@ -127,7 +158,16 @@ export const Documents = () => {
 
   return (
     <div className="flex flex-col gap-6 min-h-full pb-10">
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 shrink-0">
+      <div className="hidden print:block text-center mb-4 border-b-2 border-slate-300 pb-3">
+        <h1 className="text-2xl font-black uppercase tracking-wider">
+          Güraks Filo — {activeTab === 'onay' ? 'Proforma & Onay Talepleri Raporu' : 'Araç Belgeleri & Yaklaşan Alarmlar'}
+        </h1>
+        <p className="text-sm font-bold mt-1 text-slate-600">
+          Yazdırma Tarihi: {new Date().toLocaleDateString('tr-TR')}
+        </p>
+      </div>
+
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 shrink-0 print:hidden">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-3">
             <div className="p-2 sm:p-2.5 bg-primary/10 rounded-xl shrink-0">
@@ -138,7 +178,7 @@ export const Documents = () => {
           <p className="text-sm sm:text-base text-foreground/60 font-medium mt-2">Araç belgelerini ve servis proforma onay süreçlerini yönetin.</p>
         </div>
         
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 print:hidden">
            <ExportDropdown onExportPDF={() => window.print()} onExportExcel={handleExportExcel} />
            <button 
              onClick={() => setAddModalOpen(true)}
@@ -211,19 +251,27 @@ export const Documents = () => {
                         </div>
                       </td>
                       <td className="px-2.5 py-3 2xl:p-4 text-center print:hidden">
-                         {req.status === 'Onay Bekliyor' && (
-                           <div className="flex items-center justify-center gap-1.5">
-                             <button onClick={() => handleStatusChange(req.id, 'Onaylandı')} className="px-2.5 py-1 bg-green-500 text-white font-bold rounded-lg text-xs hover:bg-green-600 transition-colors shadow-sm active:scale-95">Onayla</button>
-                             <button onClick={() => handleStatusChange(req.id, 'Reddedildi')} className="px-2.5 py-1 bg-red-500 text-white font-bold rounded-lg text-xs hover:bg-red-600 transition-colors shadow-sm active:scale-95">Reddet</button>
-                           </div>
-                         )}
-                         {req.status === 'Onaylandı' && (
-                           <button onClick={() => handleConvertToExpense(req)} className="flex items-center gap-1 px-2.5 py-1 bg-blue-500 text-white font-bold rounded-lg text-xs hover:bg-blue-600 transition-colors shadow-sm mx-auto active:scale-95">
-                             <Receipt className="w-3.5 h-3.5 shrink-0"/> Masrafa İşle
-                           </button>
-                         )}
-                         {(req.status === 'Reddedildi' || req.status === 'Masrafa İşlendi') && (
-                           <span className="text-xs font-bold text-foreground/40">İşlem Yok</span>
+                         {!isAdmin ? (
+                           <span className="text-[11px] font-bold text-foreground/45">
+                             {req.status === 'Onay Bekliyor' ? 'Yönetici Onayında' : 'İşlem Yetkisi Yok'}
+                           </span>
+                         ) : (
+                           <>
+                             {req.status === 'Onay Bekliyor' && (
+                               <div className="flex items-center justify-center gap-1.5">
+                                 <button onClick={() => handleStatusChange(req.id, 'Onaylandı')} className="px-2.5 py-1 bg-green-500 text-white font-bold rounded-lg text-xs hover:bg-green-600 transition-colors shadow-sm active:scale-95">Onayla</button>
+                                 <button onClick={() => handleStatusChange(req.id, 'Reddedildi')} className="px-2.5 py-1 bg-red-500 text-white font-bold rounded-lg text-xs hover:bg-red-600 transition-colors shadow-sm active:scale-95">Reddet</button>
+                               </div>
+                             )}
+                             {req.status === 'Onaylandı' && (
+                               <button onClick={() => handleConvertToExpense(req)} className="flex items-center gap-1 px-2.5 py-1 bg-blue-500 text-white font-bold rounded-lg text-xs hover:bg-blue-600 transition-colors shadow-sm mx-auto active:scale-95">
+                                 <Receipt className="w-3.5 h-3.5 shrink-0"/> Masrafa İşle
+                               </button>
+                             )}
+                             {(req.status === 'Reddedildi' || req.status === 'Masrafa İşlendi') && (
+                               <span className="text-xs font-bold text-foreground/40">İşlem Yok</span>
+                             )}
+                           </>
                          )}
                       </td>
                     </tr>
@@ -287,7 +335,7 @@ export const Documents = () => {
                       </p>
                     </div>
                   </div>
-                  <button className="w-full sm:w-auto px-4 py-2 bg-background border border-border rounded-xl font-bold text-sm hover:bg-accent transition-colors">
+                  <button className="w-full sm:w-auto px-4 py-2 bg-background border border-border rounded-xl font-bold text-sm hover:bg-accent transition-colors print:hidden">
                     Dosya Yükle
                   </button>
                 </div>
@@ -303,10 +351,10 @@ export const Documents = () => {
       {/* Add Request Modal */}
       <AnimatePresence>
         {isAddModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 print:hidden">
+          <div className="fixed inset-0 z-[1300] flex items-center justify-center p-2 sm:p-6 print:hidden">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setAddModalOpen(false)} className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
             
-            <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className="bg-card w-full max-w-2xl rounded-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col max-h-full overflow-hidden">
+            <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className="bg-card w-full max-w-2xl rounded-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col max-h-[92dvh] overflow-hidden">
               <div className="p-4 sm:p-6 border-b border-border flex items-center justify-between bg-accent/30">
                 <h2 className="text-lg sm:text-2xl font-bold flex items-center gap-2.5 sm:gap-3">
                   <span className="p-1.5 sm:p-2 bg-primary/10 text-primary rounded-lg shrink-0">

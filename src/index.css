@@ -41,4 +41,89 @@
   }
 }
 
-@media print { body { background-color: white !important; color: black !important; } * { box-shadow: none !important; } }
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  :root,
+  html.dark {
+    --background: 0 0% 100% !important;
+    --foreground: 222 47% 11% !important;
+    --card: 0 0% 100% !important;
+    --card-foreground: 222 47% 11% !important;
+    --border: 214 32% 85% !important;
+    --accent: 210 40% 96% !important;
+    --accent-foreground: 222 47% 11% !important;
+    color-scheme: light !important;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 11px !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .print\:hidden {
+    display: none !important;
+  }
+
+  .overflow-hidden,
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .custom-scrollbar {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+
+  .truncate {
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
+    max-width: none !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    white-space: normal !important;
+    table-layout: auto !important;
+    font-size: 10px !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tr,
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  th,
+  td {
+    padding: 6px 8px !important;
+    word-break: break-word !important;
+    white-space: normal !important;
+  }
+}

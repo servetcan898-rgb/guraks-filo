@@ -11,6 +11,18 @@ const SignaturePad = ({ label, onSave }: { label: string, onSave: (data: string)
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
 
+  const getScaledPoint = (canvas: HTMLCanvasElement, e: any) => {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  };
+
   const startDrawing = (e: any) => {
     setIsDrawing(true);
     setHasDrawn(true);
@@ -18,11 +30,9 @@ const SignaturePad = ({ label, onSave }: { label: string, onSave: (data: string)
     if(!canvas) return;
     const ctx = canvas.getContext('2d');
     if(!ctx) return;
-    const rect = canvas.getBoundingClientRect();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    const { x, y } = getScaledPoint(canvas, e);
     ctx.beginPath();
-    ctx.moveTo(clientX - rect.left, clientY - rect.top);
+    ctx.moveTo(x, y);
   };
 
   const draw = (e: any) => {
@@ -31,10 +41,8 @@ const SignaturePad = ({ label, onSave }: { label: string, onSave: (data: string)
     if(!canvas) return;
     const ctx = canvas.getContext('2d');
     if(!ctx) return;
-    const rect = canvas.getBoundingClientRect();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    ctx.lineTo(clientX - rect.left, clientY - rect.top);
+    const { x, y } = getScaledPoint(canvas, e);
+    ctx.lineTo(x, y);
     ctx.stroke();
   };
 
@@ -116,14 +124,14 @@ export const ReturnWizardModal = ({ assignment, onComplete, onClose }: Props) =>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-6 print:hidden">
+    <div className="fixed inset-0 z-[1300] flex items-center justify-center p-0 sm:p-6 print:hidden">
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-background/90 backdrop-blur-sm" />
       
       <motion.div 
         initial={{ opacity: 0, y: '100%' }} 
         animate={{ opacity: 1, y: 0 }} 
         exit={{ opacity: 0, y: '100%' }} 
-        className="bg-card w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col overflow-hidden"
+        className="bg-card w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col overflow-hidden"
       >
         <div className="p-4 sm:p-6 border-b border-border flex flex-col gap-4 bg-orange-500/10">
           <div className="flex items-center justify-between">
@@ -153,7 +161,7 @@ export const ReturnWizardModal = ({ assignment, onComplete, onClose }: Props) =>
                    <p className="text-sm font-medium text-foreground/70">Personel: {assignment.personnel}</p>
                    <p className="text-sm font-medium text-foreground/70">Veriliş KM: {assignment.startKm}</p>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-bold mb-2 text-foreground/80">İade Tarihi *</label>
                     <Input type="date" required value={returnData.endDate} onChange={e => setReturnData({...returnData, endDate: e.target.value})} />

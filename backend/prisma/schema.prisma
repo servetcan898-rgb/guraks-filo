@@ -8,13 +8,15 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  password  String
-  name      String
-  role      String   @default("personnel") // admin, manager, personnel
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                 String   @id @default(uuid())
+  username           String   @unique
+  passwordHash       String
+  name               String
+  role               String   @default("manager") // admin | manager
+  assignedVehicleIds String   @default("[]")    // JSON array of allowed Vehicle.id strings
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 
 model Vehicle {
@@ -47,6 +49,18 @@ model Vehicle {
   ignitionOn        Boolean?
   lastAddress       String?
   lastSignalAt      DateTime?
+  opetVehicleId     String?
+  opetPlate         String?
+  opetUnitId        String?
+  opetGroupId       String?
+  opetGroupCode     String?
+  opetFleetCode     String?
+  opetCanRefuel     Boolean?
+  opetLimitType     Int?
+  opetTotalOrVolume String?
+  opetPrimaryProduct String?
+  opetIsActive      Boolean?
+  opetSyncedAt      DateTime?
   isDemo            Boolean      @default(false)
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
@@ -98,6 +112,18 @@ model Expense {
   liters      Float?
   station     String?
   invoiceUrl  String?  // URL to uploaded invoice
+  source      String?  // manual | opet
+  externalId  String?  @unique
+  unitPrice   Float?
+  odometer    Int?
+  receiptNr   String?
+  productName String?
+  invoicePeriodNr String?
+  isUtts      Boolean?
+  discountPercent Float?
+  discountTl  Float?
+  netAmount   Float?
+  city        String?
   isDemo      Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -145,4 +171,21 @@ model IntegrationSetting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+model OpetInvoice {
+  id               String   @id @default(uuid())
+  referansNo       String   @unique
+  faturaNo         String?
+  faturaTarihi     String
+  vadeTarihi       String?
+  tutar            Float
+  faturaTipi       String   @default("M")
+  fleetCode        String?
+  invoicePeriodNr  String?
+  reconciledStatus String   @default("Bekliyor")
+  reconciledNote   String?
+  syncedAt         DateTime @default(now())
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 }

@@ -3,13 +3,16 @@ import { Badge } from '../components/ui/Badge';
 import { api } from '../services/api';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
-import { Car, Plus, Settings2, Download, UploadCloud, User, FileText, ChevronLeft, ChevronRight, FileSpreadsheet, Filter, Upload, Navigation } from 'lucide-react';
+import { Car, Plus, Settings2, Download, UploadCloud, User, FileText, ChevronLeft, ChevronRight, FileSpreadsheet, Filter, Upload, Navigation, Power } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ExportDropdown } from '../components/ui/ExportDropdown';
 import { exportToExcel } from '../utils/exportUtils';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useAuthStore } from '../store/authStore';
 
 export const Vehicles = () => {
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'admin';
   const navigate = useNavigate();
   const [isAddModalOpen, setAddModalOpen] = useState(false);
   const [activeVehicles, setActiveVehicles] = useState<any[]>([]);
@@ -20,6 +23,7 @@ export const Vehicles = () => {
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [uploadedFilesMsg, setUploadedFilesMsg] = useState("");
   const [selectedOwnership, setSelectedOwnership] = useState<string>('Özmal (Güraks)');
+  const [togglingOpetFuel, setTogglingOpetFuel] = useState(false);
 
   const [filterManager, setFilterManager] = useState('all');
   const [filterBrand, setFilterBrand] = useState('all');
@@ -51,10 +55,53 @@ export const Vehicles = () => {
     fetchVehicles();
   }, []);
 
+  const CITY_LABELS: Record<string, string> = {
+    '34': 'İstanbul',
+    '61': 'Trabzon',
+    '52': 'Ordu',
+    '08': 'Artvin',
+    '53': 'Rize',
+    '28': 'Giresun',
+  };
+
   const handleExportExcel = () => {
-    const headers = ['Plaka', 'Marka/Model', 'Yıl', 'Şasi No', 'Motor No', 'Renk', 'KM', 'İl', 'Yakıt', 'Vites', 'Sorumlu Yönetici', 'Durum', 'Sigorta Bitiş', 'Muayene Bitiş'];
+    const headers = [
+      'Plaka',
+      'Marka / Model',
+      'Yıl',
+      'Şasi No',
+      'Motor No',
+      'Renk',
+      'Güncel KM',
+      'İl',
+      'Yakıt Tipi',
+      'Vites',
+      'Mülkiyet',
+      'Sorumlu Yönetici',
+      'Zimmetli Personel',
+      'Durum',
+      'Opet Yakıt',
+      'Sigorta Bitiş',
+      'Muayene Bitiş',
+    ];
     const data = filteredVehicles.map(v => [
-      v.plate, v.brand, v.year, v.chassis, v.engine, v.color, v.km, v.city, v.fuel, v.gear, v.manager, v.status, v.insuranceDate, v.inspectionDate
+      v.plate,
+      v.brand || '-',
+      v.year || '-',
+      v.chassis || '-',
+      v.engine || '-',
+      v.color || '-',
+      Number(v.currentKm ?? v.km ?? 0),
+      CITY_LABELS[v.city] || v.city || 'Diğer',
+      v.fuelType || v.fuel || '-',
+      v.gear || '-',
+      v.ownership || 'Özmal (Güraks)',
+      v.manager || '-',
+      v.assignedPersonnel || '-',
+      v.status || '-',
+      v.opetCanRefuel === true ? 'Açık' : v.opetCanRefuel === false ? 'Kapalı' : '-',
+      v.insuranceDate ? new Date(v.insuranceDate).toLocaleDateString('tr-TR') : '-',
+      v.inspectionDate ? new Date(v.inspectionDate).toLocaleDateString('tr-TR') : '-',
     ]);
     exportToExcel('Arac_Listesi', headers, data);
   };
@@ -84,12 +131,10 @@ export const Vehicles = () => {
 
     try {
       if (editingVehicleId) {
-        // A PUT request should be implemented on the backend.
-        // const response = await api.put(`/vehicles/${editingVehicleId}`, vehicleData);
-        // setActiveVehicles(prev => prev.map(v => v.id === editingVehicleId ? response.data : v));
-        // setEditingVehicleId(null);
-        // setSelectedVehicle(response.data);
-        alert('Düzenleme API\'si henüz hazır değil (Backend\'e PUT eklenecek).');
+        const response = await api.patch(`/vehicles/${editingVehicleId}`, vehicleData);
+        setActiveVehicles(prev => prev.map(v => v.id === editingVehicleId ? response.data : v));
+        setSelectedVehicle(response.data);
+        setEditingVehicleId(null);
       } else {
         const response = await api.post('/vehicles', vehicleData);
         setActiveVehicles(prev => [response.data, ...prev]);
@@ -104,15 +149,18 @@ export const Vehicles = () => {
   return (
     <div className="flex flex-col gap-6 min-h-full pb-10">
       {/* Header Area */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:border-b print:border-slate-300 print:pb-3">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-3">
-            <div className="p-2 sm:p-2.5 bg-primary/10 rounded-xl shrink-0">
+          <h1 className="text-2xl sm:text-3xl print:text-xl font-extrabold tracking-tight flex items-center gap-3">
+            <div className="p-2 sm:p-2.5 bg-primary/10 rounded-xl shrink-0 print:hidden">
               <Car className="w-6 h-6 sm:w-7 sm:h-7 text-primary" />
             </div>
             Araç Yönetimi
           </h1>
-          <p className="text-sm sm:text-base text-foreground/60 font-medium mt-2">Filodaki tüm araçları buradan listeleyebilir ve yeni araç ekleyebilirsiniz.</p>
+          <p className="text-sm sm:text-base print:hidden text-foreground/60 font-medium mt-2">Filodaki tüm araçları buradan listeleyebilir ve yeni araç ekleyebilirsiniz.</p>
+          <p className="hidden print:block text-xs font-bold text-slate-600 mt-1">
+            Toplam Listelenen Araç: {filteredVehicles.length} • Tarih: {new Date().toLocaleDateString('tr-TR')}
+          </p>
         </div>
         
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 print:hidden">
@@ -120,82 +168,86 @@ export const Vehicles = () => {
             onExportPDF={() => window.print()} 
             onExportExcel={handleExportExcel} 
           />
-          <div className="relative">
-            <input 
-              type="file" 
-              accept=".csv" 
-              id="km-upload" 
-              className="hidden" 
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
+          {isAdmin && (
+            <>
+              <div className="relative">
+                <input 
+                  type="file" 
+                  accept=".csv" 
+                  id="km-upload" 
+                  className="hidden" 
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
 
-                const reader = new FileReader();
-                reader.onload = (event) => {
-                  const csv = event.target?.result as string;
-                  const lines = csv.split('\n');
-                  const kmUpdates: Record<string, string> = {};
-                  lines.forEach((line, index) => {
-                    if (index === 0 && (line.toLowerCase().includes('plaka') || line.toLowerCase().includes('km'))) return;
-                    const parts = line.split(/[,;]/);
-                    if (parts.length >= 2) {
-                      const plate = parts[0].trim();
-                      const km = parts[1].trim();
-                      if (plate && km && !isNaN(Number(km))) {
-                        kmUpdates[plate] = km;
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                      const csv = event.target?.result as string;
+                      const lines = csv.split('\n');
+                      const kmUpdates: Record<string, string> = {};
+                      lines.forEach((line, index) => {
+                        if (index === 0 && (line.toLowerCase().includes('plaka') || line.toLowerCase().includes('km'))) return;
+                        const parts = line.split(/[,;]/);
+                        if (parts.length >= 2) {
+                          const plate = parts[0].trim();
+                          const km = parts[1].trim();
+                          if (plate && km && !isNaN(Number(km))) {
+                            kmUpdates[plate] = km;
+                          }
+                        }
+                      });
+                      
+                      if (Object.keys(kmUpdates).length > 0) {
+                        setActiveVehicles(prev => prev.map(v => {
+                          if (kmUpdates[v.plate]) {
+                            return { ...v, km: kmUpdates[v.plate] };
+                          }
+                          return v;
+                        }));
+                        
+                        const savedHistory = localStorage.getItem('filo_monthly_km');
+                        const history = savedHistory ? JSON.parse(savedHistory) : [];
+                        const dateStr = new Date().toISOString().split('T')[0];
+                        
+                        const newHistory = Object.entries(kmUpdates).map(([plate, km]) => ({
+                            id: Date.now().toString() + Math.random().toString(),
+                            plate,
+                            km: Number(km),
+                            date: dateStr,
+                        }));
+                        
+                        localStorage.setItem('filo_monthly_km', JSON.stringify([...newHistory, ...history]));
+                        
+                        alert(`${Object.keys(kmUpdates).length} aracın kilometresi başarıyla güncellendi.`);
+                      } else {
+                        alert("Geçerli bir KM verisi bulunamadı. Lütfen CSV formatını (Plaka, KM) kontrol edin.");
                       }
-                    }
-                  });
-                  
-                  if (Object.keys(kmUpdates).length > 0) {
-                    setActiveVehicles(prev => prev.map(v => {
-                      if (kmUpdates[v.plate]) {
-                        return { ...v, km: kmUpdates[v.plate] };
-                      }
-                      return v;
-                    }));
-                    
-                    const savedHistory = localStorage.getItem('filo_monthly_km');
-                    const history = savedHistory ? JSON.parse(savedHistory) : [];
-                    const dateStr = new Date().toISOString().split('T')[0];
-                    
-                    const newHistory = Object.entries(kmUpdates).map(([plate, km]) => ({
-                        id: Date.now().toString() + Math.random().toString(),
-                        plate,
-                        km: Number(km),
-                        date: dateStr,
-                    }));
-                    
-                    localStorage.setItem('filo_monthly_km', JSON.stringify([...newHistory, ...history]));
-                    
-                    alert(`${Object.keys(kmUpdates).length} aracın kilometresi başarıyla güncellendi.`);
-                  } else {
-                    alert("Geçerli bir KM verisi bulunamadı. Lütfen CSV formatını (Plaka, KM) kontrol edin.");
-                  }
-                };
-                reader.readAsText(file);
-                e.target.value = '';
-              }}
-            />
-            <label 
-              htmlFor="km-upload"
-              className="flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base rounded-xl bg-orange-500 text-white font-bold shadow-lg shadow-orange-500/20 hover:opacity-90 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-4 h-4 sm:w-5 sm:h-5" />
-              KM İçe Aktar (CSV)
-            </label>
-          </div>
-          <button 
-            onClick={() => {
-              setEditingVehicleId(null);
-              setSelectedOwnership('Özmal (Güraks)');
-              setAddModalOpen(true);
-            }}
-            className="flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base rounded-xl bg-primary text-primary-foreground font-bold shadow-lg shadow-primary/20 hover:opacity-90 transition-all active:scale-95 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
-            Yeni Araç Ekle
-          </button>
+                    };
+                    reader.readAsText(file);
+                    e.target.value = '';
+                  }}
+                />
+                <label 
+                  htmlFor="km-upload"
+                  className="flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base rounded-xl bg-orange-500 text-white font-bold shadow-lg shadow-orange-500/20 hover:opacity-90 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-4 h-4 sm:w-5 sm:h-5" />
+                  KM İçe Aktar (CSV)
+                </label>
+              </div>
+              <button 
+                onClick={() => {
+                  setEditingVehicleId(null);
+                  setSelectedOwnership('Özmal (Güraks)');
+                  setAddModalOpen(true);
+                }}
+                className="flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base rounded-xl bg-primary text-primary-foreground font-bold shadow-lg shadow-primary/20 hover:opacity-90 transition-all active:scale-95 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
+                Yeni Araç Ekle
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -250,15 +302,23 @@ export const Vehicles = () => {
           <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center mb-6">
             <Car className="w-10 h-10 text-primary" />
           </div>
-          <h2 className="text-2xl font-bold mb-2">Henüz Bir Araç Eklenmedi</h2>
-          <p className="text-foreground/60 max-w-md mx-auto mb-8">Sağ üstteki "Yeni Araç Ekle" butonuna tıklayarak filonuza yeni bir araç kazandırabilirsiniz.</p>
-          <button 
-            onClick={() => setAddModalOpen(true)}
-            className="px-6 py-3 rounded-xl bg-primary text-primary-foreground font-bold shadow-lg shadow-primary/20 hover:opacity-90 transition-all active:scale-95 flex items-center gap-2"
-          >
-            <Plus className="w-5 h-5" />
-            İlk Aracı Ekle
-          </button>
+          <h2 className="text-2xl font-bold mb-2">
+            {isAdmin ? 'Henüz Bir Araç Eklenmedi' : 'Size Atanmış Araç Bulunmuyor'}
+          </h2>
+          <p className="text-foreground/60 max-w-md mx-auto mb-8">
+            {isAdmin
+              ? 'Sağ üstteki "Yeni Araç Ekle" butonuna tıklayarak filonuza yeni bir araç kazandırabilirsiniz.'
+              : 'Görebileceğiniz araçların tanımlanması için Tam Yetkili sistem yöneticinizle görüşebilirsiniz.'}
+          </p>
+          {isAdmin && (
+            <button 
+              onClick={() => setAddModalOpen(true)}
+              className="px-6 py-3 rounded-xl bg-primary text-primary-foreground font-bold shadow-lg shadow-primary/20 hover:opacity-90 transition-all active:scale-95 flex items-center gap-2"
+            >
+              <Plus className="w-5 h-5" />
+              İlk Aracı Ekle
+            </button>
+          )}
         </div>
       ) : filteredVehicles.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-border rounded-3xl bg-card/50 p-10 text-center">
@@ -269,7 +329,7 @@ export const Vehicles = () => {
         <motion.div 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 print:grid-cols-3 gap-6 print:gap-3"
         >
           {filteredVehicles.map((vehicle, idx) => (
             <motion.div
@@ -278,13 +338,13 @@ export const Vehicles = () => {
               transition={{ delay: idx * 0.1 }}
               key={idx}
               onClick={() => setSelectedVehicle(vehicle)}
-              className="bg-card border border-border rounded-3xl overflow-hidden shadow-sm hover:shadow-xl hover:border-primary/50 cursor-pointer transition-all group flex flex-col h-full"
+              className="bg-card border border-border rounded-3xl print:rounded-xl overflow-hidden shadow-sm hover:shadow-xl hover:border-primary/50 cursor-pointer transition-all group flex flex-col h-full print-avoid-break"
             >
-              {/* Photo Area - Empty Gray Placeholder */}
-              <div className="aspect-[4/3] bg-accent/50 flex flex-col items-center justify-center relative overflow-hidden">
-                <Car className="w-16 h-16 text-foreground/20 group-hover:scale-110 transition-transform duration-500" />
-                <span className="absolute bottom-3 right-3 bg-background/80 backdrop-blur-md px-3 py-1 rounded-xl text-xs font-bold shadow-sm text-foreground/50">Görsel Yüklenmedi</span>
-                <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+              {/* Photo Area - Empty Gray Placeholder (hidden in print for compact table-like cards) */}
+              <div className="aspect-[4/3] print:aspect-auto print:py-2 print:px-4 print:bg-slate-50 print:border-b print:border-slate-200 bg-accent/50 flex flex-col items-center justify-center relative overflow-hidden">
+                <Car className="w-16 h-16 text-foreground/20 group-hover:scale-110 transition-transform duration-500 print:hidden" />
+                <span className="absolute bottom-3 right-3 bg-background/80 backdrop-blur-md px-3 py-1 rounded-xl text-xs font-bold shadow-sm text-foreground/50 print:hidden">Görsel Yüklenmedi</span>
+                <div className="absolute top-3 left-3 print:static flex flex-wrap gap-1.5 print:w-full print:justify-between print:items-center">
                   <Badge variant={
                     vehicle.status === 'Zimmetli' ? 'success' : 
                     vehicle.status === 'Boşta' ? 'info' : 
@@ -324,7 +384,7 @@ export const Vehicles = () => {
       {/* Add New Vehicle Modal Overlay */}
       <AnimatePresence>
         {isAddModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 print:hidden">
+          <div className="fixed inset-0 z-[1300] flex items-center justify-center p-2 sm:p-6 print:hidden">
             {/* Backdrop */}
             <motion.div 
               initial={{ opacity: 0 }}
@@ -339,12 +399,12 @@ export const Vehicles = () => {
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-card w-full max-w-3xl rounded-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col max-h-full overflow-hidden"
+              className="bg-card w-full max-w-3xl rounded-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col max-h-[92dvh] overflow-hidden"
             >
               <div className="p-4 sm:p-6 border-b border-border flex items-center justify-between bg-accent/30">
                 <h2 className="text-lg sm:text-2xl font-bold flex items-center gap-2.5 sm:gap-3">
                   <span className="p-1.5 sm:p-2 bg-primary/10 text-primary rounded-lg"><Plus className="w-5 h-5 sm:w-6 sm:h-6"/></span>
-                  Yeni Araç Ekle
+                  {editingVehicleId ? `Araç Düzenle: ${selectedVehicle?.plate || ''}` : 'Yeni Araç Ekle'}
                 </h2>
                 <button 
                   onClick={() => setAddModalOpen(false)}
@@ -354,7 +414,7 @@ export const Vehicles = () => {
                 </button>
               </div>
 
-              <div className="p-6 overflow-y-auto flex-1 custom-scrollbar">
+              <div className="p-4 sm:p-6 overflow-y-auto flex-1 custom-scrollbar">
                 <form id="add-vehicle-form" key={editingVehicleId || 'new'} onSubmit={handleAddVehicle} className="space-y-10">
                   {/* Araç Kimlik Bilgileri */}
                   <div>
@@ -399,7 +459,7 @@ export const Vehicles = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                       <div>
                         <label className="block text-sm font-bold mb-2 text-foreground/80">Güncel Kilometre *</label>
-                        <Input name="km" type="number" defaultValue={editingVehicleId ? selectedVehicle?.km : ''} placeholder="Örn: 15000" required />
+                        <Input name="km" type="number" defaultValue={editingVehicleId ? (selectedVehicle?.currentKm ?? selectedVehicle?.km ?? 0) : ''} placeholder="Örn: 15000" required />
                       </div>
                       <div>
                         <label className="block text-sm font-bold mb-2 text-foreground/80">Kullanıldığı İl *</label>
@@ -420,7 +480,7 @@ export const Vehicles = () => {
                         <label className="block text-sm font-bold mb-2 text-foreground/80">Yakıt Tipi</label>
                         <Select 
                           name="fuel"
-                          defaultValue={editingVehicleId ? selectedVehicle?.fuel : 'Dizel'}
+                          defaultValue={editingVehicleId ? (selectedVehicle?.fuelType ?? selectedVehicle?.fuel ?? 'Dizel') : 'Dizel'}
                           options={[
                             { label: 'Dizel', value: 'Dizel' },
                             { label: 'Benzin', value: 'Benzin' },
@@ -472,9 +532,14 @@ export const Vehicles = () => {
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-extrabold mb-2 text-primary">Sorumlu Yönetici (Filo Sahibi) *</label>
-                        <p className="text-xs text-foreground/60 mb-3">Bu aracı filosunda barındıran yetkilinin adı.</p>
-                        <Input name="manager" defaultValue={editingVehicleId ? selectedVehicle?.manager : ''} placeholder="Örn: Beyza Yıldırım" required />
+                        <label className="block text-sm font-extrabold mb-2 text-primary">Sorumlu Yönetici (Araç Sorumlusu)</label>
+                        <p className="text-xs text-foreground/60 mb-3">Bu aracı yöneten Araç Sorumlusu kullanıcısının Ad Soyad bilgisiyle eşleşir.</p>
+                        <Input name="manager" list="manager-suggestions" defaultValue={editingVehicleId ? (selectedVehicle?.manager || '') : ''} placeholder="Örn: Servetcan Küçüksolak" />
+                        <datalist id="manager-suggestions">
+                          {uniqueManagers.map((m) => (
+                            <option key={m} value={m} />
+                          ))}
+                        </datalist>
                       </div>
                       {selectedOwnership === 'Kiralık (Dış Firma)' && (
                         <div className="md:col-span-2 bg-blue-500/10 border border-blue-500/20 p-4 rounded-xl">
@@ -560,7 +625,7 @@ export const Vehicles = () => {
       {/* Vehicle Detail Slide-over (Drawer) */}
       <AnimatePresence>
         {selectedVehicle && (
-          <div className="fixed inset-0 z-50 flex justify-end print:hidden">
+          <div className="fixed inset-0 z-[1300] flex justify-end print:hidden">
             {/* Backdrop */}
             <motion.div 
               initial={{ opacity: 0 }}
@@ -681,6 +746,53 @@ export const Vehicles = () => {
                         {selectedVehicle.ownership === 'Kiralık (Dış Firma)' && selectedVehicle.rentalCompany && ` (${selectedVehicle.rentalCompany})`}
                       </p>
                     </div>
+                    {(selectedVehicle.opetVehicleId || selectedVehicle.opetPlate) && (
+                      <div className="p-4 bg-background border border-border rounded-xl col-span-1 sm:col-span-2 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs text-foreground/50 font-bold mb-1">Opet Otobil Yakıt Durumu</p>
+                          <div className="flex items-center gap-2">
+                            <Badge variant={selectedVehicle.opetCanRefuel ? 'success' : 'danger'}>
+                              {selectedVehicle.opetCanRefuel ? 'Yakıt Alımına Açık' : 'Yakıt Alımına Kapalı'}
+                            </Badge>
+                            {selectedVehicle.opetPrimaryProduct && (
+                              <span className="text-xs font-semibold text-foreground/60">{selectedVehicle.opetPrimaryProduct}</span>
+                            )}
+                          </div>
+                        </div>
+                        {isAdmin && (
+                          <button
+                            disabled={togglingOpetFuel}
+                            onClick={async () => {
+                              const nextState = !selectedVehicle.opetCanRefuel;
+                              if (!window.confirm(`${selectedVehicle.plate} için Opet yakıt alımını ${nextState ? 'AÇMAK' : 'KAPATMAK'} istiyor musunuz?`)) return;
+                              setTogglingOpetFuel(true);
+                              try {
+                                const res = await api.post(`/opet/vehicles/${selectedVehicle.id}/refuel`, {
+                                  canRefuel: nextState,
+                                  description: nextState ? 'Araç karnesinden açıldı' : 'Araç karnesinden kapatıldı',
+                                });
+                                if (res.data?.vehicle) {
+                                  setSelectedVehicle(res.data.vehicle);
+                                  setActiveVehicles((prev) => prev.map((v) => (v.id === res.data.vehicle.id ? res.data.vehicle : v)));
+                                }
+                              } catch (err: any) {
+                                alert(err?.response?.data?.error || 'Opet yakıt durumu güncellenemedi.');
+                              } finally {
+                                setTogglingOpetFuel(false);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all disabled:opacity-50 ${
+                              selectedVehicle.opetCanRefuel
+                                ? 'bg-red-500/10 text-red-500 border border-red-500/30 hover:bg-red-500 hover:text-white'
+                                : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/30 hover:bg-emerald-500 hover:text-white'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                            {togglingOpetFuel ? 'İşleniyor...' : selectedVehicle.opetCanRefuel ? 'Yakıtı Kapat' : 'Yakıtı Aç'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -727,25 +839,36 @@ export const Vehicles = () => {
                   <Navigation className="w-4 h-4" />
                   Canlı Konum / Rota
                 </button>
-                <button 
-                  onClick={() => {
-                    setEditingVehicleId(selectedVehicle.id);
-                    setSelectedOwnership(selectedVehicle.ownership || 'Özmal (Güraks)');
-                    setAddModalOpen(true);
-                  }}
-                  className="flex-1 py-3 px-4 rounded-xl font-bold border-2 border-border hover:bg-accent transition-colors flex items-center justify-center gap-2">
-                  <Settings2 className="w-5 h-5" />
-                  Düzenle
-                </button>
-                <button 
-                  onClick={() => {
-                    setActiveVehicles(prev => prev.filter(v => v.plate !== selectedVehicle.plate));
-                    setSelectedVehicle(null);
-                  }}
-                  className="flex-1 py-3 px-4 rounded-xl font-bold bg-red-500 text-white shadow-lg shadow-red-500/20 hover:opacity-90 transition-all active:scale-95 flex items-center justify-center gap-2"
-                >
-                  Aracı Sil
-                </button>
+                {isAdmin && (
+                  <>
+                    <button 
+                      onClick={() => {
+                        setEditingVehicleId(selectedVehicle.id);
+                        setSelectedOwnership(selectedVehicle.ownership || 'Özmal (Güraks)');
+                        setAddModalOpen(true);
+                      }}
+                      className="flex-1 py-3 px-4 rounded-xl font-bold border-2 border-border hover:bg-accent transition-colors flex items-center justify-center gap-2">
+                      <Settings2 className="w-5 h-5" />
+                      Düzenle
+                    </button>
+                    <button 
+                      onClick={async () => {
+                        if (!window.confirm(`${selectedVehicle.plate} plakalı aracı silmek istediğinize emin misiniz?`)) return;
+                        try {
+                          await api.delete(`/vehicles/${selectedVehicle.id}`);
+                          setActiveVehicles(prev => prev.filter(v => v.id !== selectedVehicle.id));
+                          setSelectedVehicle(null);
+                        } catch (err) {
+                          console.error('Araç silinemedi:', err);
+                          alert('Araç silinirken bir hata oluştu.');
+                        }
+                      }}
+                      className="flex-1 py-3 px-4 rounded-xl font-bold bg-red-500 text-white shadow-lg shadow-red-500/20 hover:opacity-90 transition-all active:scale-95 flex items-center justify-center gap-2"
+                    >
+                      Aracı Sil
+                    </button>
+                  </>
+                )}
               </div>
             </motion.div>
           </div>
@@ -755,7 +878,7 @@ export const Vehicles = () => {
       {/* Fullscreen Slider Gallery Overlay */}
       <AnimatePresence>
         {isFullscreenGalleryOpen && (
-          <div className="fixed inset-0 z-[100] flex flex-col items-center justify-between bg-background/95 backdrop-blur-xl p-4 sm:p-10 print:hidden">
+          <div className="fixed inset-0 z-[1400] flex flex-col items-center justify-between bg-background/95 backdrop-blur-xl p-4 sm:p-10 print:hidden">
             <div className="w-full max-w-5xl flex items-center justify-between gap-3 shrink-0">
               <h2 className="text-base sm:text-2xl font-black text-foreground/80 truncate">
                 {selectedVehicle?.plate} - Görsel {currentPhotoIndex + 1} / 5

@@ -54,6 +54,7 @@ interface DaySummary {
 interface Props {
   vehicle: InfoCardVehicle;
   groups: string[];
+  canEditGroup?: boolean;
   onClose: () => void;
   onAnimate: (vehicleId: string, dateIso: string) => void;
   onGroupChange: (vehicleId: string, group: string) => Promise<void>;
@@ -98,7 +99,7 @@ function dayLabel(offset: number) {
 const stateDot = (s: string) =>
   s === 'Hareket Halinde' ? 'bg-green-500' : s === 'Rölantide' ? 'bg-orange-500' : s === 'Park Halinde' ? 'bg-red-500' : 'bg-slate-400';
 
-export const VehicleInfoCard = ({ vehicle, groups, onClose, onAnimate, onGroupChange }: Props) => {
+export const VehicleInfoCard = ({ vehicle, groups, canEditGroup = true, onClose, onAnimate, onGroupChange }: Props) => {
   const [dayOffset, setDayOffset] = useState(0);
   const [summary, setSummary] = useState<DaySummary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -236,17 +237,19 @@ export const VehicleInfoCard = ({ vehicle, groups, onClose, onAnimate, onGroupCh
           >
             <Route className="w-4 h-4" />
           </button>
-          <button
-            onClick={() => {
-              setEditingGroup((p) => !p);
-              setGroupDraft(group);
-              setNewGroupMode(false);
-            }}
-            className={`p-1.5 rounded-lg hover:bg-accent ${editingGroup ? 'text-primary bg-primary/10' : 'text-foreground/70'}`}
-            title="Grubu Düzenle"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
+          {canEditGroup && (
+            <button
+              onClick={() => {
+                setEditingGroup((p) => !p);
+                setGroupDraft(group);
+                setNewGroupMode(false);
+              }}
+              className={`p-1.5 rounded-lg hover:bg-accent ${editingGroup ? 'text-primary bg-primary/10' : 'text-foreground/70'}`}
+              title="Grubu Düzenle"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+          )}
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-accent text-foreground/70" title="Kapat">
             <X className="w-4 h-4" />
           </button>

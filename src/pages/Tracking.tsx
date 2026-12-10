@@ -12,6 +12,7 @@ import { api } from '../services/api';
 import { Select } from '../components/ui/Select';
 import { Input } from '../components/ui/Input';
 import { VehicleInfoCard } from '../components/VehicleInfoCard';
+import { useAuthStore } from '../store/authStore';
 
 interface LiveVehicle {
   vehicleId: string;
@@ -138,6 +139,8 @@ function formatEventTime(iso?: string) {
 }
 
 export const Tracking = () => {
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'admin';
   const [searchParams] = useSearchParams();
   const initialVehicleId = searchParams.get('vehicleId') || '';
   const initialTab = searchParams.get('tab') === 'animation' ? 'animation' : 'live';
@@ -691,8 +694,8 @@ export const Tracking = () => {
 
         {/* Animation Controls Inline When Active */}
         {activeTab === 'animation' && (
-          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
-            <div className="w-44 sm:w-52">
+          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end w-full lg:w-auto">
+            <div className="flex-1 min-w-[150px] sm:flex-none sm:w-52">
               <Select
                 value={animVehicleId}
                 onChange={(e) => setAnimVehicleId(e.target.value)}
@@ -715,10 +718,10 @@ export const Tracking = () => {
             </div>
             {rangePreset === 'custom' && (
               <>
-                <div className="w-40">
+                <div className="w-full sm:w-44">
                   <Input type="datetime-local" value={sinceInput} onChange={(e) => setSinceInput(e.target.value)} className="py-1 text-xs" />
                 </div>
-                <div className="w-40">
+                <div className="w-full sm:w-44">
                   <Input type="datetime-local" value={untilInput} onChange={(e) => setUntilInput(e.target.value)} className="py-1 text-xs" />
                 </div>
               </>
@@ -843,17 +846,19 @@ export const Tracking = () => {
                           >
                             {groupName}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingGroupName(groupName);
-                              setGroupRenameDraft(groupName);
-                            }}
-                            className="p-0.5 rounded text-foreground/45 hover:text-primary hover:bg-background/60 shrink-0"
-                            title="Grup adını değiştir"
-                          >
-                            <Pencil className="w-3 h-3" />
-                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingGroupName(groupName);
+                                setGroupRenameDraft(groupName);
+                              }}
+                              className="p-0.5 rounded text-foreground/45 hover:text-primary hover:bg-background/60 shrink-0"
+                              title="Grup adını değiştir"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
                           <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-primary/15 text-primary shrink-0">
                             {groupVehicles.length}
                           </span>
@@ -1062,6 +1067,7 @@ export const Tracking = () => {
                 <VehicleInfoCard
                   vehicle={selectedVehicle}
                   groups={allGroupNames}
+                  canEditGroup={isAdmin}
                   onClose={() => setSelectedVehicleId('')}
                   onGroupChange={handleGroupChange}
                   onAnimate={(vId, dayIso) => {

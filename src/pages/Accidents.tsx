@@ -6,6 +6,7 @@ import { Input } from '../components/ui/Input';
 import { ExportDropdown } from '../components/ui/ExportDropdown';
 import { exportToExcel } from '../utils/exportUtils';
 import { api } from '../services/api';
+import { useAuthStore } from '../store/authStore';
 
 type AccidentStatus = 'Tutanak Bekleniyor' | 'Eksper Aşamasında' | 'Serviste Onarımda' | 'Tamamlandı' | 'Pert';
 type FaultRate = '%100 Bizde' | '%100 Karşı Tarafta' | '%50 - %50' | 'Belirsiz / Bekliyor';
@@ -22,6 +23,8 @@ interface AccidentRecord {
 }
 
 export const Accidents = () => {
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'admin';
   const [activeTab, setActiveTab] = useState<'dosyalar' | 'prosedur'>('dosyalar');
   const [isAddModalOpen, setAddModalOpen] = useState(false);
   const [selectedPlateForModal, setSelectedPlateForModal] = useState('');
@@ -80,7 +83,13 @@ export const Accidents = () => {
   const handleExportExcel = () => {
     const headers = ['Tarih', 'Plaka', 'Sürücü', 'Kusur Oranı', 'Durum', 'Tahmini Hasar (TL)', 'Açıklama'];
     const data = accidents.map(a => [
-      new Date(a.date).toLocaleDateString('tr-TR'), a.plate, a.driver, a.faultRate, a.status, a.amount, a.description
+      new Date(a.date).toLocaleDateString('tr-TR'),
+      a.plate,
+      a.driver,
+      a.faultRate,
+      a.status,
+      Number(a.amount || 0),
+      a.description || '-',
     ]);
     exportToExcel('Kaza_Hasar_Raporu', headers, data);
   };
@@ -106,7 +115,14 @@ export const Accidents = () => {
 
   return (
     <div className="flex flex-col gap-6 min-h-full pb-10">
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 shrink-0">
+      <div className="hidden print:block text-center mb-4 border-b-2 border-slate-300 pb-3">
+        <h1 className="text-2xl font-black uppercase tracking-wider">Güraks Filo — Kaza ve Hasar Raporu</h1>
+        <p className="text-sm font-bold mt-1 text-slate-600">
+          {activeTab === 'dosyalar' ? `Toplam Hasar Dosyası: ${accidents.length}` : 'Kaza Prosedürleri'} • Yazdırma: {new Date().toLocaleDateString('tr-TR')}
+        </p>
+      </div>
+
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 shrink-0 print:hidden">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-3">
             <div className="p-2 sm:p-2.5 bg-orange-500/10 rounded-xl shrink-0">
@@ -117,7 +133,7 @@ export const Accidents = () => {
           <p className="text-sm sm:text-base text-foreground/60 font-medium mt-2">Araçların karıştığı kazaları, hasar dosyalarını ve onarım süreçlerini takip edin.</p>
         </div>
         
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 print:hidden">
            <ExportDropdown onExportPDF={() => window.print()} onExportExcel={handleExportExcel} />
            <button 
              onClick={() => {
@@ -195,17 +211,21 @@ export const Accidents = () => {
                         </div>
                       </td>
                       <td className="px-2.5 py-3 2xl:p-4 text-center print:hidden">
-                         <select 
-                           className="text-xs font-bold bg-background border border-border rounded-lg px-2 py-1.5 max-w-[155px] focus:outline-none focus:ring-2 focus:ring-orange-500"
-                           value={acc.status}
-                           onChange={(e) => handleStatusChange(acc.id, e.target.value as AccidentStatus)}
-                         >
-                           <option value="Tutanak Bekleniyor">Tutanak Bekleniyor</option>
-                           <option value="Eksper Aşamasında">Eksper Aşamasında</option>
-                           <option value="Serviste Onarımda">Serviste Onarımda</option>
-                           <option value="Tamamlandı">Tamamlandı</option>
-                           <option value="Pert">Pert</option>
-                         </select>
+                         {isAdmin ? (
+                           <select 
+                             className="text-xs font-bold bg-background border border-border rounded-lg px-2 py-1.5 max-w-[155px] focus:outline-none focus:ring-2 focus:ring-orange-500"
+                             value={acc.status}
+                             onChange={(e) => handleStatusChange(acc.id, e.target.value as AccidentStatus)}
+                           >
+                             <option value="Tutanak Bekleniyor">Tutanak Bekleniyor</option>
+                             <option value="Eksper Aşamasında">Eksper Aşamasında</option>
+                             <option value="Serviste Onarımda">Serviste Onarımda</option>
+                             <option value="Tamamlandı">Tamamlandı</option>
+                             <option value="Pert">Pert</option>
+                           </select>
+                         ) : (
+                           <span className="text-[11px] font-bold text-foreground/45">Yönetici Yetkisinde</span>
+                         )}
                       </td>
                     </tr>
                   ))}
@@ -283,10 +303,10 @@ export const Accidents = () => {
       {/* Add Accident Modal */}
       <AnimatePresence>
         {isAddModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 print:hidden">
+          <div className="fixed inset-0 z-[1300] flex items-center justify-center p-2 sm:p-6 print:hidden">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setAddModalOpen(false)} className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
             
-            <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className="bg-card w-full max-w-2xl rounded-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col max-h-full overflow-hidden">
+            <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className="bg-card w-full max-w-2xl rounded-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col max-h-[92dvh] overflow-hidden">
               <div className="p-4 sm:p-6 border-b border-border flex items-center justify-between bg-accent/30">
                 <h2 className="text-lg sm:text-2xl font-bold flex items-center gap-2.5 sm:gap-3">
                   <span className="p-1.5 sm:p-2 bg-orange-500/10 text-orange-500 rounded-lg shrink-0">
@@ -415,9 +435,9 @@ export const Accidents = () => {
                 </form>
               </div>
 
-              <div className="p-6 border-t border-border bg-accent/30 flex items-center justify-end gap-3">
-                <button onClick={() => setAddModalOpen(false)} type="button" className="px-6 py-3 rounded-xl font-bold bg-background border border-border hover:bg-accent hover:text-red-500 transition-colors">İptal Et</button>
-                <button type="submit" form="add-accident-form" className="px-6 py-3 rounded-xl font-bold bg-orange-500 text-white shadow-lg shadow-orange-500/20 hover:opacity-90 transition-all active:scale-95">Dosyayı Aç</button>
+              <div className="p-4 sm:p-6 border-t border-border bg-accent/30 flex items-center justify-end gap-2.5 sm:gap-3">
+                <button onClick={() => setAddModalOpen(false)} type="button" className="px-4 sm:px-6 py-2.5 sm:py-3 text-sm sm:text-base rounded-xl font-bold bg-background border border-border hover:bg-accent hover:text-red-500 transition-colors">İptal Et</button>
+                <button type="submit" form="add-accident-form" className="px-4 sm:px-6 py-2.5 sm:py-3 text-sm sm:text-base rounded-xl font-bold bg-orange-500 text-white shadow-lg shadow-orange-500/20 hover:opacity-90 transition-all active:scale-95">Dosyayı Aç</button>
               </div>
             </motion.div>
           </div>

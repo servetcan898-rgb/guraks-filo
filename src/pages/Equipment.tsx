@@ -8,6 +8,7 @@ import { exportToExcel } from '../utils/exportUtils';
 import { VehicleDamageDiagram } from '../components/ui/VehicleDamageDiagram';
 import { ReturnWizardModal } from '../components/ui/ReturnWizardModal';
 import { api } from '../services/api';
+import { useAuthStore } from '../store/authStore';
 
 interface Assignment {
   id: string;
@@ -37,6 +38,18 @@ const SignaturePad = ({ label, onSave }: { label: string, onSave: (data: string)
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
 
+  const getScaledPoint = (canvas: HTMLCanvasElement, e: any) => {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  };
+
   const startDrawing = (e: any) => {
     setIsDrawing(true);
     setHasDrawn(true);
@@ -44,13 +57,9 @@ const SignaturePad = ({ label, onSave }: { label: string, onSave: (data: string)
     if(!canvas) return;
     const ctx = canvas.getContext('2d');
     if(!ctx) return;
-    
-    const rect = canvas.getBoundingClientRect();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    
+    const { x, y } = getScaledPoint(canvas, e);
     ctx.beginPath();
-    ctx.moveTo(clientX - rect.left, clientY - rect.top);
+    ctx.moveTo(x, y);
   };
 
   const draw = (e: any) => {
@@ -59,12 +68,8 @@ const SignaturePad = ({ label, onSave }: { label: string, onSave: (data: string)
     if(!canvas) return;
     const ctx = canvas.getContext('2d');
     if(!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-
-    ctx.lineTo(clientX - rect.left, clientY - rect.top);
+    const { x, y } = getScaledPoint(canvas, e);
+    ctx.lineTo(x, y);
     ctx.stroke();
   };
 
@@ -115,6 +120,8 @@ const SignaturePad = ({ label, onSave }: { label: string, onSave: (data: string)
 };
 
 export const Equipment = () => {
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'admin';
   const [activeTab, setActiveTab] = useState<'aktif' | 'gecmis'>('aktif');
   const [isWizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(1);
@@ -299,34 +306,65 @@ export const Equipment = () => {
   const historyAssignments = assignments.filter(a => a.status === 'İade Edildi');
 
   const handleExportExcel = () => {
-    const headers = ['Plaka', 'Personel', 'Veriliş Tarihi', 'Veriliş KM', 'İade Tarihi', 'İade KM', 'Durum'];
-    const data = assignments.map(a => [
-      a.plate, a.personnel, new Date(a.startDate).toLocaleDateString('tr-TR'), a.startKm, a.endDate ? new Date(a.endDate).toLocaleDateString('tr-TR') : '-', a.endKm || '-', a.status
+    const targetList = activeTab === 'aktif' ? activeAssignments : historyAssignments;
+    const headers = [
+      'Plaka',
+      'Teslim Alan Personel',
+      'Teslim Eden Personel',
+      'Veriliş Tarihi',
+      'Veriliş KM',
+      'İade Tarihi',
+      'İade KM',
+      'Yakıt Seviyesi',
+      'Durum',
+    ];
+    const data = targetList.map(a => [
+      a.plate,
+      a.personnel || '-',
+      a.deliverer || '-',
+      new Date(a.startDate).toLocaleDateString('tr-TR'),
+      a.startKm || '-',
+      a.endDate ? new Date(a.endDate).toLocaleDateString('tr-TR') : '-',
+      a.endKm || '-',
+      a.fuelLevel || '-',
+      a.status,
     ]);
-    exportToExcel('Zimmet_Raporu', headers, data);
+    exportToExcel(activeTab === 'aktif' ? 'Aktif_Zimmetler' : 'Zimmet_Gecmisi', headers, data);
   };
 
   return (
     <div className="flex flex-col gap-6 min-h-full pb-10">
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 shrink-0">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-3">
-            <div className="p-2 sm:p-2.5 bg-blue-500/10 rounded-xl shrink-0">
-              <Key className="w-6 h-6 sm:w-7 sm:h-7 text-blue-500" />
-            </div>
-            Zimmet Yönetimi
+      <div className={`flex flex-col gap-6 ${selectedAssignment ? 'print:hidden' : ''}`}>
+        <div className="hidden print:block text-center mb-2 border-b-2 border-slate-300 pb-3">
+          <h1 className="text-2xl font-black uppercase tracking-wider">
+            Güraks Filo — {activeTab === 'aktif' ? 'Aktif Zimmetler Raporu' : 'Zimmet Geçmişi Raporu'}
           </h1>
-          <p className="text-sm sm:text-base text-foreground/60 font-medium mt-2">Araçları personellere zimmetleyin, iade alın ve teslim tutanaklarını dijital yönetin.</p>
+          <p className="text-sm font-bold mt-1 text-slate-600">
+            Toplam Kayıt: {(activeTab === 'aktif' ? activeAssignments : historyAssignments).length} • Yazdırma: {new Date().toLocaleDateString('tr-TR')}
+          </p>
         </div>
-        
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 shrink-0 print:hidden">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-3">
+              <div className="p-2 sm:p-2.5 bg-blue-500/10 rounded-xl shrink-0">
+                <Key className="w-6 h-6 sm:w-7 sm:h-7 text-blue-500" />
+              </div>
+              Zimmet Yönetimi
+            </h1>
+            <p className="text-sm sm:text-base text-foreground/60 font-medium mt-2">Araçları personellere zimmetleyin, iade alın ve teslim tutanaklarını dijital yönetin.</p>
+          </div>
+          
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 print:hidden">
            <ExportDropdown onExportPDF={() => window.print()} onExportExcel={handleExportExcel} />
-           <button 
-             onClick={() => setWizardOpen(true)}
-             className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base rounded-xl bg-blue-500 text-white font-bold shadow-lg shadow-blue-500/20 hover:opacity-90 transition-all active:scale-95 whitespace-nowrap"
-           >
-             <Plus className="w-4 h-4 sm:w-5 sm:h-5" /> Yeni Zimmet Başlat
-           </button>
+           {isAdmin && (
+             <button 
+               onClick={() => setWizardOpen(true)}
+               className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base rounded-xl bg-blue-500 text-white font-bold shadow-lg shadow-blue-500/20 hover:opacity-90 transition-all active:scale-95 whitespace-nowrap"
+             >
+               <Plus className="w-4 h-4 sm:w-5 sm:h-5" /> Yeni Zimmet Başlat
+             </button>
+           )}
         </div>
       </div>
 
@@ -396,7 +434,7 @@ export const Equipment = () => {
                       )}
                     </td>
                     <td className="p-3 xl:p-4 text-center print:hidden">
-                       {asg.status === 'Aktif' ? (
+                       {asg.status === 'Aktif' && isAdmin ? (
                          <button onClick={(e) => { e.stopPropagation(); handleReturnClick(asg.id); }} className="text-xs font-bold px-3 py-1.5 bg-background border border-border rounded-lg hover:bg-orange-500 hover:text-white transition-colors">
                            İade Al
                          </button>
@@ -412,19 +450,20 @@ export const Equipment = () => {
             </table>
           </div>
         )}
+        </div>
       </div>
 
       {/* Mobile Wizard Modal */}
       <AnimatePresence>
         {isWizardOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-6 print:hidden">
+          <div className="fixed inset-0 z-[1300] flex items-center justify-center p-0 sm:p-6 print:hidden">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setWizardOpen(false)} className="absolute inset-0 bg-background/90 backdrop-blur-sm" />
             
             <motion.div 
               initial={{ opacity: 0, y: '100%' }} 
               animate={{ opacity: 1, y: 0 }} 
               exit={{ opacity: 0, y: '100%' }} 
-              className="bg-card w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col overflow-hidden"
+              className="bg-card w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col overflow-hidden"
             >
               {/* Wizard Header */}
               <div className="p-4 sm:p-6 border-b border-border flex flex-col gap-4 bg-accent/30">
@@ -495,7 +534,7 @@ export const Equipment = () => {
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                           <label className="block text-sm font-bold mb-2 text-foreground/80">Teslim Tarihi *</label>
                           <Input 
@@ -529,7 +568,7 @@ export const Equipment = () => {
                         Lütfen aracın 4 köşesinden ve tavanından net fotoğraflar yükleyin. Varsa ezik, göçük ve çizikleri alttaki alana not düşün.
                       </p>
 
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {['Ön Cephe', 'Arka Cephe', 'Sağ Yan', 'Sol Yan', 'Tavan'].map(part => (
                           <div key={part} className="bg-accent/30 p-3 rounded-xl border border-border/50">
                              <label className="block text-xs font-bold mb-2">{part} Fotoğrafı *</label>
@@ -734,14 +773,14 @@ export const Equipment = () => {
       {/* Assignment Details Modal */}
       <AnimatePresence>
         {selectedAssignment && (
-          <div className="fixed inset-0 z-50 flex justify-end print:hidden">
+          <div className="fixed inset-0 z-[1300] flex justify-end print:static print:block print:w-full print:h-auto print:bg-white">
             {/* Backdrop */}
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSelectedAssignment(null)}
-              className="absolute inset-0 bg-background/80 backdrop-blur-sm"
+              className="absolute inset-0 bg-background/80 backdrop-blur-sm print:hidden"
             />
             
             {/* Slide-over Panel */}
@@ -750,16 +789,16 @@ export const Equipment = () => {
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="bg-card w-full max-w-2xl h-full border-l border-border shadow-2xl relative z-10 flex flex-col"
+              className="bg-card w-full max-w-2xl h-full border-l border-border shadow-2xl relative z-10 flex flex-col print:w-full print:max-w-none print:h-auto print:border-0 print:shadow-none"
             >
-              <div className="p-4 sm:p-6 border-b border-border flex items-center justify-between bg-accent/30 sticky top-0 z-20 gap-2">
+              <div className="p-4 sm:p-6 border-b border-border flex items-center justify-between bg-accent/30 sticky top-0 z-20 gap-2 print:static print:bg-white print:border-b-2 print:border-slate-300">
                 <h2 className="text-lg sm:text-2xl font-black flex items-center gap-2.5 sm:gap-3 min-w-0 truncate">
-                  <span className="p-1.5 sm:p-2 bg-blue-500/10 text-blue-500 rounded-xl shrink-0"><FileText className="w-5 h-5 sm:w-6 sm:h-6"/></span>
-                  <span className="truncate">Zimmet Tutanağı</span>
+                  <span className="p-1.5 sm:p-2 bg-blue-500/10 text-blue-500 rounded-xl shrink-0 print:hidden"><FileText className="w-5 h-5 sm:w-6 sm:h-6"/></span>
+                  <span className="truncate">Güraks Filo — Araç Zimmet Tutanağı ({selectedAssignment.plate})</span>
                 </h2>
                 <button 
                   onClick={() => setSelectedAssignment(null)}
-                  className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-background border border-border hover:bg-accent hover:text-red-500 transition-colors font-bold shrink-0"
+                  className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-background border border-border hover:bg-accent hover:text-red-500 transition-colors font-bold shrink-0 print:hidden"
                 >
                   ✕
                 </button>
@@ -855,7 +894,7 @@ export const Equipment = () => {
                       <p className="text-sm font-bold text-foreground/60">Teslim Eden</p>
                       <div className="w-full h-32 bg-accent/30 rounded-xl border border-border flex items-center justify-center p-2">
                         {selectedAssignment.signatures.deliverer ? (
-                          <img src={selectedAssignment.signatures.deliverer} alt="Teslim Eden İmza" className="max-w-full max-h-full object-contain mix-blend-multiply dark:mix-blend-screen dark:invert" />
+                          <img src={selectedAssignment.signatures.deliverer} alt="Teslim Eden İmza" className="max-w-full max-h-full object-contain mix-blend-multiply dark:mix-blend-screen dark:invert print:mix-blend-normal print:invert-0" />
                         ) : (
                           <span className="text-xs font-bold text-foreground/30">İmza Yok</span>
                         )}
@@ -865,7 +904,7 @@ export const Equipment = () => {
                       <p className="text-sm font-bold text-foreground/60">Teslim Alan</p>
                       <div className="w-full h-32 bg-accent/30 rounded-xl border border-border flex items-center justify-center p-2">
                         {selectedAssignment.signatures.receiver ? (
-                          <img src={selectedAssignment.signatures.receiver} alt="Teslim Alan İmza" className="max-w-full max-h-full object-contain mix-blend-multiply dark:mix-blend-screen dark:invert" />
+                          <img src={selectedAssignment.signatures.receiver} alt="Teslim Alan İmza" className="max-w-full max-h-full object-contain mix-blend-multiply dark:mix-blend-screen dark:invert print:mix-blend-normal print:invert-0" />
                         ) : (
                           <span className="text-xs font-bold text-foreground/30">İmza Yok</span>
                         )}
@@ -876,7 +915,7 @@ export const Equipment = () => {
 
               </div>
               
-              <div className="p-6 border-t border-border bg-accent/30 flex items-center justify-end">
+              <div className="p-4 sm:p-6 border-t border-border bg-accent/30 flex items-center justify-end print:hidden">
                  <button className="px-6 py-2.5 rounded-xl font-bold bg-background border border-border shadow-sm flex items-center gap-2 hover:bg-accent transition-colors" onClick={() => window.print()}>
                    <FileText className="w-4 h-4" /> Yazdır / PDF
                  </button>

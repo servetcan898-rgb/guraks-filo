@@ -7,8 +7,11 @@ import { ExportDropdown } from '../components/ui/ExportDropdown';
 import { exportToExcel } from '../utils/exportUtils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../services/api';
+import { useAuthStore } from '../store/authStore';
 
 export const Expenses = () => {
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'admin';
   const [isAddModalOpen, setAddModalOpen] = useState(false);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [selectedExpense, setSelectedExpense] = useState<any | null>(null);
@@ -109,11 +112,11 @@ export const Expenses = () => {
       new Date(exp.date).toLocaleDateString('tr-TR'),
       exp.plate,
       exp.type,
-      exp.liters || '-',
+      exp.liters !== null && exp.liters !== undefined ? Number(exp.liters) : '-',
       exp.station || '-',
-      exp.description,
+      exp.description || '-',
       exp.status,
-      exp.amount
+      Number(exp.amount || 0),
     ]);
     exportToExcel('Masraf_Raporu', headers, data);
   };
@@ -155,10 +158,10 @@ export const Expenses = () => {
   return (
     <div className="flex flex-col gap-6 min-h-full pb-10">
       {/* Print Only Header */}
-      <div className="hidden print:block text-center mb-8 border-b-2 border-foreground pb-4">
-        <h1 className="text-4xl font-black uppercase tracking-widest">Masraf Raporu</h1>
-        <p className="text-xl font-bold mt-2">
-          Dönem: {filterMonth === 'all' ? 'Tüm Aylar' : months.find(m => m.value === filterMonth)?.label} {filterYear === 'all' ? 'Tüm Yıllar' : filterYear}
+      <div className="hidden print:block text-center mb-4 border-b-2 border-slate-300 pb-3">
+        <h1 className="text-2xl font-black uppercase tracking-wider">Güraks Filo — Masraf Raporu</h1>
+        <p className="text-sm font-bold mt-1 text-slate-600">
+          Dönem: {filterMonth === 'all' ? 'Tüm Aylar' : months.find(m => m.value === filterMonth)?.label} {filterYear === 'all' ? 'Tüm Yıllar' : filterYear} • Yazdırma: {new Date().toLocaleDateString('tr-TR')}
         </p>
       </div>
 
@@ -187,7 +190,7 @@ export const Expenses = () => {
              }}
              className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base rounded-xl bg-primary text-primary-foreground font-bold shadow-lg shadow-primary/20 hover:opacity-90 transition-all active:scale-95 whitespace-nowrap"
            >
-             <Plus className="w-4 h-4 sm:w-5 sm:h-5" /> Fiş Ekle
+             <Plus className="w-4 h-4 sm:w-5 sm:h-5" /> {isAdmin ? 'Fiş Ekle' : 'Bakım / Masraf Talebi Gir'}
            </button>
         </div>
       </div>
@@ -230,7 +233,7 @@ export const Expenses = () => {
       </div>
 
       {/* Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 print:grid-cols-4 gap-4 sm:gap-6 print:gap-3">
         
         <div className="bg-card rounded-3xl border border-border shadow-sm p-4 sm:p-6 relative overflow-hidden group">
           <div className="flex items-center justify-between mb-3 sm:mb-4 relative z-10">
@@ -321,54 +324,62 @@ export const Expenses = () => {
                         }>{exp.status}</Badge>
                       </td>
                       <td className="px-2.5 py-3 2xl:p-4 font-black text-right text-xs 2xl:text-sm">₺{exp.amount.toLocaleString('tr-TR')}</td>
-                      <td className="px-2.5 py-3 2xl:p-4 text-center print:hidden flex flex-wrap items-center justify-center gap-1.5">
-                        {exp.status.includes('Onay Bekliyor') && (
-                          <button onClick={async () => {
-                            try {
-                              await api.patch(`/expenses/${exp.id}`, { status: 'Fatura Bekleniyor (Onaylandı)' });
-                              setActiveExpenses(prev => prev.map(e => e.id === exp.id ? { ...e, status: 'Fatura Bekleniyor (Onaylandı)' } : e));
-                            } catch (err) { console.error(err); }
-                          }} className="text-xs font-bold px-2 py-1 bg-green-500/10 text-green-600 border border-green-500/20 rounded-md hover:bg-green-500 hover:text-white transition-colors">
-                            Onayla
-                          </button>
+                      <td className="px-2.5 py-3 2xl:p-4 text-center print:hidden">
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        {isAdmin ? (
+                          <>
+                            {exp.status.includes('Onay Bekliyor') && (
+                              <button onClick={async () => {
+                                try {
+                                  await api.patch(`/expenses/${exp.id}`, { status: 'Fatura Bekleniyor (Onaylandı)' });
+                                  setActiveExpenses(prev => prev.map(e => e.id === exp.id ? { ...e, status: 'Fatura Bekleniyor (Onaylandı)' } : e));
+                                } catch (err) { console.error(err); }
+                              }} className="text-xs font-bold px-2 py-1 bg-green-500/10 text-green-600 border border-green-500/20 rounded-md hover:bg-green-500 hover:text-white transition-colors">
+                                Onayla
+                              </button>
+                            )}
+                            {exp.status.includes('Fatura Bekleniyor') && (
+                              <button onClick={() => {
+                                setEditingExpenseId(exp.id);
+                                setSelectedExpense(exp);
+                                setSelectedExpenseType(exp.type);
+                                setAddModalOpen(true);
+                              }} className="text-xs font-bold px-2 py-1 bg-blue-500/10 text-blue-600 border border-blue-500/20 rounded-md hover:bg-blue-500 hover:text-white transition-colors">
+                                Fatura Gir
+                              </button>
+                            )}
+                            {exp.status.includes('Ödenecek') && (
+                              <button onClick={async () => {
+                                try {
+                                  await api.patch(`/expenses/${exp.id}`, { status: 'Ödendi' });
+                                  setActiveExpenses(prev => prev.map(e => e.id === exp.id ? { ...e, status: 'Ödendi' } : e));
+                                } catch (err) { console.error(err); }
+                              }} className="text-xs font-bold px-2 py-1 bg-green-500/10 text-green-600 border border-green-500/20 rounded-md hover:bg-green-500 hover:text-white transition-colors">
+                                Ödendi İşaretle
+                              </button>
+                            )}
+                            <button 
+                              onClick={() => {
+                                setEditingExpenseId(exp.id);
+                                setSelectedExpense(exp);
+                                setSelectedExpenseType(exp.type);
+                                setAddModalOpen(true);
+                              }}
+                              className="text-xs font-bold px-2 py-1 bg-accent border border-border rounded-md hover:text-primary transition-colors"
+                            >
+                              Düzenle
+                            </button>
+                            <button 
+                              onClick={() => handleDeleteExpense(exp.id)}
+                              className="text-xs font-bold px-2 py-1 bg-red-500/10 text-red-500 border border-red-500/20 rounded-md hover:bg-red-500 hover:text-white transition-colors"
+                            >
+                              Sil
+                            </button>
+                          </>
+                        ) : (
+                          <span className="text-[11px] font-bold text-foreground/45">Onay Yetkisi Yok</span>
                         )}
-                        {exp.status.includes('Fatura Bekleniyor') && (
-                          <button onClick={() => {
-                            setEditingExpenseId(exp.id);
-                            setSelectedExpense(exp);
-                            setSelectedExpenseType(exp.type);
-                            setAddModalOpen(true);
-                          }} className="text-xs font-bold px-2 py-1 bg-blue-500/10 text-blue-600 border border-blue-500/20 rounded-md hover:bg-blue-500 hover:text-white transition-colors">
-                            Fatura Gir
-                          </button>
-                        )}
-                        {exp.status.includes('Ödenecek') && (
-                          <button onClick={async () => {
-                            try {
-                              await api.patch(`/expenses/${exp.id}`, { status: 'Ödendi' });
-                              setActiveExpenses(prev => prev.map(e => e.id === exp.id ? { ...e, status: 'Ödendi' } : e));
-                            } catch (err) { console.error(err); }
-                          }} className="text-xs font-bold px-2 py-1 bg-green-500/10 text-green-600 border border-green-500/20 rounded-md hover:bg-green-500 hover:text-white transition-colors">
-                            Ödendi İşaretle
-                          </button>
-                        )}
-                        <button 
-                          onClick={() => {
-                            setEditingExpenseId(exp.id);
-                            setSelectedExpense(exp);
-                            setSelectedExpenseType(exp.type);
-                            setAddModalOpen(true);
-                          }}
-                          className="text-xs font-bold px-2 py-1 bg-accent border border-border rounded-md hover:text-primary transition-colors"
-                        >
-                          Düzenle
-                        </button>
-                        <button 
-                          onClick={() => handleDeleteExpense(exp.id)}
-                          className="text-xs font-bold px-2 py-1 bg-red-500/10 text-red-500 border border-red-500/20 rounded-md hover:bg-red-500 hover:text-white transition-colors"
-                        >
-                          Sil
-                        </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -382,10 +393,10 @@ export const Expenses = () => {
       {/* Add Modal */}
       <AnimatePresence>
         {isAddModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 print:hidden">
+          <div className="fixed inset-0 z-[1300] flex items-center justify-center p-2 sm:p-6 print:hidden">
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setAddModalOpen(false)} className="absolute inset-0 bg-background/80 backdrop-blur-sm" />
             
-            <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className="bg-card w-full max-w-2xl rounded-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col max-h-full overflow-hidden">
+            <motion.div initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} className="bg-card w-full max-w-2xl rounded-2xl sm:rounded-3xl border border-border shadow-2xl relative z-10 flex flex-col max-h-[92dvh] overflow-hidden">
               <div className="p-4 sm:p-6 border-b border-border flex items-center justify-between bg-accent/30">
                 <h2 className="text-lg sm:text-2xl font-bold flex items-center gap-2.5 sm:gap-3">
                   <span className="p-1.5 sm:p-2 bg-primary/10 text-primary rounded-lg">
@@ -445,13 +456,15 @@ export const Expenses = () => {
                     <div>
                       <label className="block text-sm font-bold mb-2 text-foreground/80">Durum (İşlem Aşaması) *</label>
                       <Select 
-                        defaultValue={editingExpenseId ? selectedExpense?.status : 'Ödendi'}
+                        defaultValue={isAdmin ? (editingExpenseId ? selectedExpense?.status : 'Ödendi') : 'Onay Bekliyor'}
                         name="status"
-                        options={[
+                        options={isAdmin ? [
                           { label: 'Onay Bekliyor (Proforma)', value: 'Onay Bekliyor (Proforma)' },
                           { label: 'Fatura Bekleniyor (Onaylandı)', value: 'Fatura Bekleniyor (Onaylandı)' },
                           { label: 'Ödenecek (Fatura Girildi)', value: 'Ödenecek (Fatura Girildi)' },
                           { label: 'Ödendi', value: 'Ödendi' }
+                        ] : [
+                          { label: 'Onay Bekliyor (Yönetici Onayı)', value: 'Onay Bekliyor' }
                         ]} 
                       />
                     </div>

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   LayoutDashboard, Car, Receipt, Fuel, FileText, 
   AlertTriangle, Wrench, Menu, Sun, Moon, Bell,
-  Key, X, Navigation
+  Key, X, Navigation, Users
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useThemeStore } from '../store/themeStore';
@@ -117,10 +117,20 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
     return () => clearInterval(interval);
   }, []);
 
+  const visibleGroups = user?.role === 'admin'
+    ? [
+        ...MENU_GROUPS,
+        {
+          title: 'Sistem & Yetki',
+          items: [{ path: '/users', label: 'Kullanıcı Yönetimi', icon: Users }],
+        },
+      ]
+    : MENU_GROUPS;
+
   const isTrackingPage = location.pathname === '/tracking';
 
   return (
-    <div className="flex h-[100dvh] bg-background overflow-hidden text-foreground">
+    <div className="flex h-[100dvh] bg-background overflow-hidden text-foreground print:block print:h-auto print:overflow-visible print:bg-white print:text-slate-900">
       {/* Desktop Sidebar */}
       <motion.aside
         initial={false}
@@ -160,7 +170,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
         </div>
 
         <nav className="flex-1 overflow-y-auto py-4 px-3 flex flex-col gap-4 scrollbar-hide">
-          {MENU_GROUPS.map((group, groupIdx) => (
+          {visibleGroups.map((group, groupIdx) => (
             <div key={group.title} className="flex flex-col gap-1">
               {isSidebarOpen ? (
                 <div className="px-3 pb-1 text-[10px] font-black uppercase tracking-wider text-foreground/45 whitespace-nowrap">
@@ -247,7 +257,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
               </div>
 
               <nav className="flex-1 overflow-y-auto py-4 px-3 flex flex-col gap-4">
-                {MENU_GROUPS.map((group) => (
+                {visibleGroups.map((group) => (
                   <div key={group.title} className="flex flex-col gap-1">
                     <div className="px-3 pb-1 text-[10px] font-black uppercase tracking-wider text-foreground/45">
                       {group.title}
@@ -294,7 +304,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
       </AnimatePresence>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+      <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative print:block print:overflow-visible print:w-full">
         {/* Topbar */}
         <header className="h-16 sm:h-20 bg-background/80 backdrop-blur-lg border-b border-border flex items-center justify-between px-3 sm:px-6 z-[600] print:hidden shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
@@ -392,8 +402,8 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
                   {user?.initials || 'AD'}
                 </div>
                 <div className="hidden md:block text-left">
-                  <p className="text-sm font-bold leading-tight">{user?.name || 'Admin User'}</p>
-                  <p className="text-xs text-foreground/60 font-medium">{user?.role || 'Süper Admin'}</p>
+                  <p className="text-sm font-bold leading-tight">{user?.name || 'Kullanıcı'}</p>
+                  <p className="text-xs text-foreground/60 font-medium">{user?.roleLabel || (user?.role === 'admin' ? 'Tam Yetkili' : 'Araç Sorumlusu')}</p>
                 </div>
               </button>
               
@@ -418,7 +428,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
         {/* Page Content */}
         <div
           ref={mainScrollRef}
-          className={`flex-1 overflow-x-hidden bg-background/50 relative ${
+          className={`flex-1 overflow-x-hidden bg-background/50 relative print:overflow-visible print:p-0 print:bg-white ${
             isTrackingPage ? 'p-2 sm:p-3 flex flex-col overflow-hidden' : 'p-3 sm:p-6 overflow-y-auto'
           }`}
         >
@@ -429,7 +439,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className={isTrackingPage ? 'flex-1 flex flex-col min-h-0' : 'min-h-full'}
+              className={`${isTrackingPage ? 'flex-1 flex flex-col min-h-0' : 'min-h-full'} print:min-h-0`}
             >
               {children}
             </motion.div>

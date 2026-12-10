@@ -7,7 +7,7 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
 
 export const Select = ({ options, className = '', ...props }: SelectProps) => {
   return (
-    <div className="relative group min-w-0 sm:min-w-[130px]">
+    <div className="relative group w-full min-w-0">
       <select
         className={`w-full bg-background border-2 border-border rounded-xl pl-3 sm:pl-4 pr-8 sm:pr-10 py-2.5 text-xs sm:text-sm font-bold appearance-none outline-none transition-all focus:border-primary focus:ring-4 focus:ring-primary/10 cursor-pointer hover:bg-accent/50 ${className}`}
         {...props}
