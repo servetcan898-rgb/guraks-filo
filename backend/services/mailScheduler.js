@@ -94,7 +94,7 @@ async function getMailReportConfig(prisma) {
     cc,
     sendTime,
     smtpUser: smtp.user,
-    hasSmtpPass: Boolean(smtp.pass),
+    hasSmtpPass: Boolean(smtp.pass || smtp.gmailScriptUrl || smtp.brevoApiKey),
     fromName: smtp.fromName,
     publicAppUrl: dbMap.PUBLIC_APP_URL || process.env.PUBLIC_APP_URL || '',
     lastSentDate,
@@ -302,7 +302,7 @@ async function getIgnitionReportConfig(prisma) {
     plates,
     reportTitle,
     smtpUser: smtp.user,
-    hasSmtpPass: Boolean(smtp.pass),
+    hasSmtpPass: Boolean(smtp.pass || smtp.gmailScriptUrl || smtp.brevoApiKey),
     lastSentDate,
     lastStatus,
   };

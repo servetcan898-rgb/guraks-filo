@@ -17,7 +17,19 @@ async function getSmtpConfig(prisma) {
   if (prisma && prisma.integrationSetting) {
     try {
       const rows = await prisma.integrationSetting.findMany({
-        where: { key: { in: ['SMTP_USER', 'SMTP_PASS', 'SMTP_FROM_NAME', 'PUBLIC_APP_URL'] } },
+        where: {
+          key: {
+            in: [
+              'SMTP_USER',
+              'SMTP_PASS',
+              'SMTP_FROM_NAME',
+              'PUBLIC_APP_URL',
+              'GMAIL_SCRIPT_URL',
+              'GMAIL_SCRIPT_SECRET',
+              'BREVO_API_KEY',
+            ],
+          },
+        },
       });
       for (const r of rows) dbMap[r.key] = r.value;
     } catch {
@@ -33,8 +45,11 @@ async function getSmtpConfig(prisma) {
   const logoUrl = publicUrl
     ? (/\.(png|jpg|jpeg|webp)$/i.test(publicUrl) ? publicUrl : `${publicUrl.replace(/\/+$/, '')}/guraks-logo.png`)
     : '';
+  const gmailScriptUrl = (process.env.GMAIL_SCRIPT_URL || dbMap.GMAIL_SCRIPT_URL || '').trim();
+  const gmailScriptSecret = (process.env.GMAIL_SCRIPT_SECRET || dbMap.GMAIL_SCRIPT_SECRET || '').trim();
+  const brevoApiKey = (process.env.BREVO_API_KEY || dbMap.BREVO_API_KEY || '').trim();
 
-  return { user, pass, fromName, logoUrl };
+  return { user, pass, fromName, logoUrl, gmailScriptUrl, gmailScriptSecret, brevoApiKey };
 }
 
 function createGmailTransporter({ user, pass }) {
@@ -72,6 +87,100 @@ async function sendReportWorkbookMail({
   const pass = String(senderPass || cfg.pass || '').replace(/\s+/g, '').trim();
   const fromName = cfg.fromName || DEFAULT_FROM_NAME;
 
+  // 1. HTTPS Gmail Apps Script Web App relay (bypasses Render free-tier SMTP port blocks)
+  if (cfg.gmailScriptUrl) {
+    const res = await fetch(cfg.gmailScriptUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        secret: cfg.gmailScriptSecret || undefined,
+        to: recipients,
+        cc: ccList || undefined,
+        fromName,
+        replyTo: user,
+        subject,
+        text,
+        html,
+        attachment: {
+          filename,
+          contentBase64: xlsxBuffer.toString('base64'),
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+      }),
+    });
+    const rawText = await res.text();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok || (parsed && parsed.ok === false)) {
+      throw new Error(parsed?.error || `Gmail Script HTTP ${res.status}: ${rawText.slice(0, 200)}`);
+    }
+    return {
+      info: {
+        messageId: parsed?.messageId || `apps-script-${Date.now()}@gmail.com`,
+        accepted: recipients.split(',').map((s) => s.trim()).filter(Boolean),
+        rejected: [],
+      },
+      recipients,
+      ccList,
+      user,
+      cfg,
+    };
+  }
+
+  // 2. HTTPS Brevo API relay fallback
+  if (cfg.brevoApiKey) {
+    const parseAddrs = (str) =>
+      str
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((email) => ({ email }));
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'api-key': cfg.brevoApiKey,
+      },
+      body: JSON.stringify({
+        sender: { name: fromName, email: user },
+        replyTo: { email: user },
+        to: parseAddrs(recipients),
+        ...(ccList ? { cc: parseAddrs(ccList) } : {}),
+        subject,
+        textContent: text,
+        htmlContent: html,
+        attachment: [{ name: filename, content: xlsxBuffer.toString('base64') }],
+      }),
+    });
+    const rawText = await res.text();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok) {
+      throw new Error(parsed?.message || `Brevo API HTTP ${res.status}: ${rawText.slice(0, 200)}`);
+    }
+    return {
+      info: {
+        messageId: parsed?.messageId || `brevo-${Date.now()}`,
+        accepted: recipients.split(',').map((s) => s.trim()).filter(Boolean),
+        rejected: [],
+      },
+      recipients,
+      ccList,
+      user,
+      cfg,
+    };
+  }
+
+  // 3. Direct SMTP (local server / paid host with open port 465)
   const transporter = createGmailTransporter({ user, pass });
   const info = await transporter.sendMail({
     from: `"${fromName}" <${user}>`,
