@@ -46,6 +46,15 @@ const {
   getAllowedScope,
 } = require('./services/auth');
 const { buildZipBuffer } = require('./utils/zipBuilder');
+const {
+  getMailReportConfig,
+  saveMailReportConfig,
+  runDailyFuelReportJob,
+  getIgnitionReportConfig,
+  saveIgnitionReportConfig,
+  runDailyIgnitionReportJob,
+  startMailScheduler,
+} = require('./services/mailScheduler');
 require('dotenv').config();
 
 const prisma = new PrismaClient();
@@ -1233,6 +1242,82 @@ app.get('/api/export/archive', async (req, res) => {
   }
 });
 
+// --- DAILY FUEL REPORT EMAIL API ---
+app.get('/api/mail-report/config', requireAdmin, async (req, res) => {
+  try {
+    const cfg = await getMailReportConfig(prisma);
+    res.json(cfg);
+  } catch (error) {
+    res.status(500).json({ error: 'E-posta rapor ayarları okunamadı', details: error.message });
+  }
+});
+
+app.post('/api/mail-report/config', requireAdmin, async (req, res) => {
+  try {
+    const cfg = await saveMailReportConfig(prisma, req.body || {});
+    res.json(cfg);
+  } catch (error) {
+    res.status(400).json({ error: error.message || 'E-posta ayarları kaydedilemedi' });
+  }
+});
+
+app.post('/api/mail-report/send-now', requireAdmin, async (req, res) => {
+  try {
+    const to = req.body?.to ? String(req.body.to).trim() : '';
+    const cc = req.body?.cc ? String(req.body.cc).trim() : '';
+    const date = req.body?.date ? String(req.body.date).trim() : '';
+    const syncOpet = req.body?.syncOpet !== false;
+    const result = await runDailyFuelReportJob(prisma, {
+      to,
+      cc,
+      date,
+      syncOpet,
+      scheduled: false,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: 'Rapor e-postası gönderilemedi', details: error.message });
+  }
+});
+
+// --- MORNING IGNITION REPORT EMAIL API ---
+app.get('/api/mail-ignition/config', requireAdmin, async (req, res) => {
+  try {
+    const cfg = await getIgnitionReportConfig(prisma);
+    res.json(cfg);
+  } catch (error) {
+    res.status(500).json({ error: 'Kontak rapor ayarları okunamadı', details: error.message });
+  }
+});
+
+app.post('/api/mail-ignition/config', requireAdmin, async (req, res) => {
+  try {
+    const cfg = await saveIgnitionReportConfig(prisma, req.body || {});
+    res.json(cfg);
+  } catch (error) {
+    res.status(400).json({ error: error.message || 'Kontak ayarları kaydedilemedi' });
+  }
+});
+
+app.post('/api/mail-ignition/send-now', requireAdmin, async (req, res) => {
+  try {
+    const to = req.body?.to ? String(req.body.to).trim() : '';
+    const cc = req.body?.cc ? String(req.body.cc).trim() : '';
+    const date = req.body?.date ? String(req.body.date).trim() : '';
+    const syncFromTrio = req.body?.syncFromTrio !== false;
+    const result = await runDailyIgnitionReportJob(prisma, {
+      to,
+      cc,
+      date,
+      syncFromTrio,
+      scheduled: false,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: 'Kontak raporu gönderilemedi', details: error.message });
+  }
+});
+
 // Serve built React frontend for single-origin live trial
 const distPath = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distPath)) {
@@ -1248,5 +1333,6 @@ if (fs.existsSync(distPath)) {
 ensureEnvAdmin().finally(() => {
   app.listen(PORT, () => {
     console.log(`Server is running on http://localhost:${PORT}`);
+    startMailScheduler(prisma);
   });
 });

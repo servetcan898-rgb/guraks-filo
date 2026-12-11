@@ -296,11 +296,14 @@ async function getOpetConfig(prisma) {
   const apiUrl = (map.OPET_API_URL || process.env.OPET_API_URL || DEFAULT_OPET_URL).trim();
   const username = (map.OPET_USERNAME || process.env.OPET_USERNAME || '').trim();
   const password = map.OPET_PASSWORD || process.env.OPET_PASSWORD || '';
-  const roleType = map.OPET_ROLE_TYPE || 'fleet';
+  const roleType = (map.OPET_ROLE_TYPE || process.env.OPET_ROLE_TYPE || 'fleet').trim();
   const customerCode = (map.OPET_CUSTOMER_CODE || process.env.OPET_CUSTOMER_CODE || '').trim();
   const fleetCode = (map.OPET_FLEET_CODE || process.env.OPET_FLEET_CODE || '').trim();
   const groupId = (map.OPET_GROUP_ID || process.env.OPET_GROUP_ID || '0').trim() || '0';
-  const discountRate = Math.max(0, Math.min(100, Number(map.OPET_DISCOUNT_RATE || 0) || 0));
+  const discountRate = Math.max(
+    0,
+    Math.min(100, Number(map.OPET_DISCOUNT_RATE ?? process.env.OPET_DISCOUNT_RATE ?? 0) || 0)
+  );
   const invoiceMinDate = (map.OPET_INVOICE_MIN_DATE || DEFAULT_INVOICE_MIN_DATE).trim() || DEFAULT_INVOICE_MIN_DATE;
   const tokenKey = (map.OPET_TOKEN_KEY || '').trim();
   const tokenExpiresAt = Number(map.OPET_TOKEN_EXPIRES_AT || 0);

@@ -766,6 +766,7 @@ module.exports = {
   getTrioConfig,
   getGroupConfig,
   saveGroupConfig,
+  resolveGroup,
   fetchVehicleDaySummary,
   trioFetch,
   trioFetchAllPages,

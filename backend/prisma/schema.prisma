@@ -189,3 +189,24 @@ model OpetInvoice {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }
+
+model DailyIgnitionLog {
+  id              String    @id @default(uuid())
+  isoDate         String
+  monthKey        String
+  plate           String
+  trioVehicleId   String?
+  city            String?
+  unit            String?
+  driverName      String?
+  firstIgnitionAt DateTime?
+  firstTimeStr    String?
+  isLate          Boolean   @default(false)
+  lateMinutes     Int       @default(0)
+  tripCount       Int       @default(0)
+  totalKm         Int       @default(0)
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([isoDate, plate])
+  @@index([monthKey, isoDate])
+}
