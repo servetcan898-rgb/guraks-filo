@@ -8,6 +8,8 @@ const {
   buildIgnitionReportWorkbook,
 } = require('./ignitionReport');
 const { buildIgnitionReportEmailHtml, buildIgnitionReportEmailText } = require('./ignitionReportEmail');
+const { buildZimmetEmailHtml, buildZimmetEmailText } = require('./zimmetEmail');
+const { buildZimmetPdfBuffer } = require('./zimmetPdf');
 
 const DEFAULT_SMTP_USER = 'bilgilendirme.guraks@gmail.com';
 const DEFAULT_FROM_NAME = 'Güraks Filo Bilgilendirme';
@@ -73,6 +75,7 @@ async function sendReportWorkbookMail({
   html,
   filename,
   xlsxBuffer,
+  attachmentMimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   senderUser,
   senderPass,
 }) {
@@ -105,7 +108,7 @@ async function sendReportWorkbookMail({
         attachment: {
           filename,
           contentBase64: xlsxBuffer.toString('base64'),
-          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          mimeType: attachmentMimeType,
         },
       }),
     });
@@ -194,7 +197,7 @@ async function sendReportWorkbookMail({
       {
         filename,
         content: xlsxBuffer,
-        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        contentType: attachmentMimeType,
       },
     ],
   });
@@ -298,10 +301,45 @@ async function sendIgnitionReportEmail({
   };
 }
 
+async function sendZimmetNotificationEmail({ prisma, to, cc = 'aracbakim@guraks.com.tr', assignment }) {
+  const cfg = await getSmtpConfig(prisma);
+  const html = buildZimmetEmailHtml(assignment, { logoUrl: cfg.logoUrl });
+  const text = buildZimmetEmailText(assignment);
+  const pdfBuffer = await buildZimmetPdfBuffer(assignment);
+  const safePlate = String(assignment.plate || assignment.vehicle?.plate || 'ARAC').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeForm = String(assignment.formNo || 'ZIMMET').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filename = `${safeForm}_${safePlate}_Zimmet_Tutanagi.pdf`;
+  const subject = `Güraks Filo - Araç Zimmet Tutanağı (${assignment.vehicle?.plate || assignment.plate || '-'} • ${assignment.formNo || ''})`;
+
+  const { info, recipients, ccList, user } = await sendReportWorkbookMail({
+    prisma,
+    to,
+    cc,
+    subject,
+    text,
+    html,
+    filename,
+    xlsxBuffer: pdfBuffer,
+    attachmentMimeType: 'application/pdf',
+  });
+
+  return {
+    messageId: info.messageId,
+    accepted: info.accepted,
+    rejected: info.rejected,
+    to: recipients,
+    cc: ccList,
+    from: user,
+    filename,
+    pdfBytes: pdfBuffer.length,
+  };
+}
+
 module.exports = {
   DEFAULT_SMTP_USER,
   getSmtpConfig,
   createGmailTransporter,
   sendFuelReportEmail,
   sendIgnitionReportEmail,
+  sendZimmetNotificationEmail,
 };

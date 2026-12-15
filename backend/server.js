@@ -56,6 +56,8 @@ const {
   startMailScheduler,
 } = require('./services/mailScheduler');
 const { extractDriverLicenseInfo } = require('./services/licenseOcr');
+const { getSmtpConfig, sendZimmetNotificationEmail } = require('./services/mailer');
+const { buildZimmetEmailHtml } = require('./services/zimmetEmail');
 require('dotenv').config();
 
 const prisma = new PrismaClient();
@@ -193,6 +195,23 @@ app.get('/api/auth/me', (req, res) => {
   res.json({ user: req.user });
 });
 
+const ZIMMET_DEFAULT_CC = 'aracbakim@guraks.com.tr';
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Accessible list of registered users/managers for Vehicle Sorumlu selector dropdown
+app.get('/api/users/managers', async (req, res) => {
+  try {
+    const users = await prisma.user.findMany({
+      where: { isActive: true },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, username: true, email: true, role: true },
+    });
+    res.json(users);
+  } catch (error) {
+    res.status(500).json({ error: 'Sorumlu listesi alınamadı' });
+  }
+});
+
 // --- USER MANAGEMENT API (Tam Yetkili Only) ---
 app.get('/api/users', requireAdmin, async (req, res) => {
   try {
@@ -208,6 +227,7 @@ app.post('/api/users', requireAdmin, async (req, res) => {
     const username = String(req.body?.username || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
     const name = String(req.body?.name || '').trim();
+    const email = String(req.body?.email || '').trim().toLowerCase();
     const role = req.body?.role === 'admin' ? 'admin' : 'manager';
     const assignedIds = role === 'admin' ? [] : parseAssignedIds(req.body?.assignedVehicleIds);
 
@@ -220,6 +240,9 @@ app.post('/api/users', requireAdmin, async (req, res) => {
     if (!name) {
       return res.status(400).json({ error: 'Ad Soyad zorunludur.' });
     }
+    if (!EMAIL_RE.test(email)) {
+      return res.status(400).json({ error: 'Geçerli bir e-posta adresi girilmesi zorunludur.' });
+    }
     const exists = await prisma.user.findUnique({ where: { username } });
     if (exists) {
       return res.status(409).json({ error: 'Bu kullanıcı adı zaten kullanılıyor.' });
@@ -228,6 +251,7 @@ app.post('/api/users', requireAdmin, async (req, res) => {
     const created = await prisma.user.create({
       data: {
         username,
+        email,
         passwordHash: hashPassword(password),
         name,
         role,
@@ -254,6 +278,13 @@ app.put('/api/users/:id', requireAdmin, async (req, res) => {
       assignedVehicleIds: JSON.stringify(assignedIds),
       isActive: typeof req.body?.isActive === 'boolean' ? req.body.isActive : existing.isActive,
     };
+    if (req.body?.email !== undefined) {
+      const nextEmail = String(req.body.email || '').trim().toLowerCase();
+      if (!EMAIL_RE.test(nextEmail)) {
+        return res.status(400).json({ error: 'Geçerli bir e-posta adresi giriniz.' });
+      }
+      data.email = nextEmail;
+    }
     if (req.body?.username) {
       const nextUsername = String(req.body.username).trim().toLowerCase();
       if (nextUsername.length < 3) return res.status(400).json({ error: 'Kullanıcı adı en az 3 karakter olmalıdır.' });
@@ -400,7 +431,7 @@ app.get('/api/assignments/next-form-no', async (req, res) => {
   }
 });
 
-app.post('/api/assignments/parse-license', requireAdmin, upload.single('file'), async (req, res) => {
+app.post('/api/assignments/parse-license', upload.single('file'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'Ehliyet fotoğrafı yüklenmedi.' });
@@ -442,12 +473,21 @@ app.get('/api/assignments', async (req, res) => {
   }
 });
 
-app.post('/api/assignments', requireAdmin, async (req, res) => {
+app.post('/api/assignments', async (req, res) => {
   try {
-    const { vehiclePhotoUrls, ...rawData } = req.body;
-    const assignmentData = { ...rawData };
-    if (!assignmentData.formNo) {
-      assignmentData.formNo = await generateNextFormNo();
+    const { vehiclePhotoUrls, formNo: _ignoredClientFormNo, ...rawData } = req.body;
+    const assignmentData = {
+      ...rawData,
+      createdByUserId: req.user?.id || null,
+      receiverEmail: rawData.receiverEmail ? String(rawData.receiverEmail).trim().toLowerCase() : null,
+      // Always generate Form No server-side; client tampering is ignored
+      formNo: await generateNextFormNo(),
+    };
+    const scope = await getAllowedScope(prisma, req.user);
+    if (scope && (!assignmentData.vehicleId || !scope.idSet.has(String(assignmentData.vehicleId)))) {
+      return res.status(403).json({
+        error: 'Yalnızca sorumlusu olduğunuz araçlara zimmet işlemi yapabilirsiniz.',
+      });
     }
     if (assignmentData.delivererSignature && !assignmentData.delivererSignedAt) {
       assignmentData.delivererSignedAt = new Date();
@@ -484,15 +524,60 @@ app.post('/api/assignments', requireAdmin, async (req, res) => {
         }
       });
     }
-    res.json(newAssignment);
+
+    // Automatic Zimmet Notification Email (To: Creator/Sorumlu + Optional Receiver Email, CC: aracbakim@guraks.com.tr)
+    let mailStatus = { sent: false, to: '', cc: ZIMMET_DEFAULT_CC, error: null };
+    try {
+      const creatorRecord = req.user?.id
+        ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { email: true, name: true } })
+        : null;
+      let creatorEmail = creatorRecord?.email && EMAIL_RE.test(creatorRecord.email) ? creatorRecord.email.trim().toLowerCase() : '';
+      if (!creatorEmail && newAssignment.vehicle?.manager) {
+        const allUsers = await prisma.user.findMany({ where: { isActive: true }, select: { name: true, email: true } });
+        const mgrMatch = allUsers.find(
+          (u) => u.email && EMAIL_RE.test(u.email) && u.name.trim().toLocaleLowerCase('tr-TR') === String(newAssignment.vehicle.manager).trim().toLocaleLowerCase('tr-TR')
+        );
+        if (mgrMatch) creatorEmail = mgrMatch.email.trim().toLowerCase();
+      }
+      const receiverEmail =
+        newAssignment.receiverEmail && EMAIL_RE.test(newAssignment.receiverEmail)
+          ? newAssignment.receiverEmail.trim().toLowerCase()
+          : '';
+      const toList = Array.from(new Set([creatorEmail, receiverEmail].filter(Boolean)));
+      const effectiveTo = toList.length > 0 ? toList.join(', ') : ZIMMET_DEFAULT_CC;
+      const effectiveCc = toList.length > 0 ? ZIMMET_DEFAULT_CC : '';
+
+      const mailRes = await sendZimmetNotificationEmail({
+        prisma,
+        to: effectiveTo,
+        cc: effectiveCc,
+        assignment: newAssignment,
+      });
+      mailStatus = { sent: true, to: mailRes.to, cc: mailRes.cc, filename: mailRes.filename, error: null };
+    } catch (mailErr) {
+      console.error('[ZimmetMail] Otomatik zimmet maili gönderilemedi:', mailErr.message);
+      mailStatus = { sent: false, to: '', cc: ZIMMET_DEFAULT_CC, error: mailErr.message };
+    }
+
+    res.json({ ...newAssignment, mailStatus });
   } catch (error) {
     res.status(500).json({ error: 'Zimmet eklenemedi', details: error.message });
   }
 });
 
-app.patch('/api/assignments/:id', requireAdmin, async (req, res) => {
+app.patch('/api/assignments/:id', async (req, res) => {
   try {
-    const { vehiclePhotoUrls, ...rawUpdate } = req.body;
+    const existing = await prisma.assignment.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Zimmet kaydı bulunamadı.' });
+    }
+    const scope = await getAllowedScope(prisma, req.user);
+    if (scope && !scope.idSet.has(String(existing.vehicleId))) {
+      return res.status(403).json({
+        error: 'Yalnızca sorumlusu olduğunuz araçların zimmet kaydını güncelleyebilirsiniz.',
+      });
+    }
+    const { vehiclePhotoUrls, formNo: _ignoredFormNo, ...rawUpdate } = req.body;
     const assignmentUpdateData = { ...rawUpdate };
     if (assignmentUpdateData.delivererSignature && !assignmentUpdateData.delivererSignedAt) {
       assignmentUpdateData.delivererSignedAt = new Date();
@@ -532,6 +617,84 @@ app.patch('/api/assignments/:id', requireAdmin, async (req, res) => {
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Zimmet güncellenemedi', details: error.message });
+  }
+});
+
+app.delete('/api/assignments/:id', requireAdmin, async (req, res) => {
+  try {
+    const existing = await prisma.assignment.findUnique({
+      where: { id: req.params.id },
+      include: { vehicle: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: 'Zimmet kaydı bulunamadı.' });
+    }
+
+    const removedUrls = new Set();
+    [existing.damageImage, existing.interiorDamageImage, existing.driverLicenseUrl, existing.delivererSignature, existing.receiverSignature].forEach((u) => {
+      if (u) removedUrls.add(String(u));
+    });
+    try {
+      const pMap = JSON.parse(existing.photoChecklistData || '{}');
+      Object.values(pMap).forEach((arr) => {
+        if (Array.isArray(arr)) arr.forEach((p) => p?.url && removedUrls.add(String(p.url)));
+      });
+    } catch {
+      // ignore
+    }
+    try {
+      const exList = JSON.parse(existing.extraPhotosData || '[]');
+      if (Array.isArray(exList)) exList.forEach((p) => p?.url && removedUrls.add(String(p.url)));
+    } catch {
+      // ignore
+    }
+
+    await prisma.assignment.delete({ where: { id: existing.id } });
+
+    if (existing.vehicleId && existing.vehicle) {
+      const vehiclePatch = {};
+      if (!PASSIVE_VEHICLE_STATUSES.has(existing.vehicle.status)) {
+        const remainingActive = await prisma.assignment.findFirst({
+          where: { vehicleId: existing.vehicleId, status: 'Aktif' },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (remainingActive) {
+          vehiclePatch.status = 'Zimmetli';
+          vehiclePatch.assignedPersonnel = remainingActive.personnel || null;
+        } else if (existing.status === 'Aktif' || existing.vehicle.status === 'Zimmetli') {
+          vehiclePatch.status = 'Boşta';
+          vehiclePatch.assignedPersonnel = null;
+        }
+      }
+      try {
+        const currentPhotos = JSON.parse(existing.vehicle.photoUrls || '[]');
+        if (Array.isArray(currentPhotos) && removedUrls.size > 0) {
+          const filtered = currentPhotos.filter((u) => !removedUrls.has(String(u)));
+          if (filtered.length !== currentPhotos.length) {
+            vehiclePatch.photoUrls = JSON.stringify(filtered);
+          }
+        }
+      } catch {
+        // ignore
+      }
+      if (Object.keys(vehiclePatch).length > 0) {
+        await prisma.vehicle.update({ where: { id: existing.vehicleId }, data: vehiclePatch });
+      }
+    }
+
+    // Safely clean archive folder for this deleted Zimmet if it lives inside uploads/**/Zimmetler/*
+    if (existing.photoArchiveFolder && String(existing.photoArchiveFolder).includes('/Zimmetler/')) {
+      const rel = String(existing.photoArchiveFolder).replace(/^\/+/, '');
+      const uploadsRoot = path.resolve(__dirname, 'uploads');
+      const targetDir = path.resolve(uploadsRoot, rel);
+      if (targetDir.startsWith(uploadsRoot + path.sep) && fs.existsSync(targetDir)) {
+        fs.rmSync(targetDir, { recursive: true, force: true });
+      }
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: 'Zimmet silinemedi', details: error.message });
   }
 });
 
@@ -1410,6 +1573,10 @@ app.get('/api/export/archive', async (req, res) => {
               items.forEach((item) => item?.url && allowedUrls.add(String(item.url)));
             }
           });
+          const extraList = JSON.parse(a.extraPhotosData || '[]');
+          if (Array.isArray(extraList)) {
+            extraList.forEach((item) => item?.url && allowedUrls.add(String(item.url)));
+          }
         } catch {
           // ignore
         }
@@ -1487,6 +1654,39 @@ app.post('/api/mail-report/send-now', requireAdmin, async (req, res) => {
     res.json(result);
   } catch (error) {
     res.status(500).json({ error: 'Rapor e-postası gönderilemedi', details: error.message });
+  }
+});
+
+app.get('/api/mail-zimmet/preview', async (req, res) => {
+  try {
+    const cfg = await getSmtpConfig(prisma);
+    const id = req.query.assignmentId ? String(req.query.assignmentId) : null;
+    let asg = id
+      ? await prisma.assignment.findUnique({ where: { id }, include: { vehicle: true } })
+      : await prisma.assignment.findFirst({ orderBy: { createdAt: 'desc' }, include: { vehicle: true } });
+
+    if (!asg) {
+      asg = {
+        formNo: 'ZMT-2026-0001',
+        operationType: 'Teslim',
+        plate: '52 ADF 687',
+        vehicle: { plate: '52 ADF 687', brand: 'Fiat Fiorino', model: 'Fiorino', year: 2022 },
+        personnel: 'İsmail Erol',
+        deliverer: req.user?.name || 'Servetcan Küçüksolak',
+        startDate: new Date().toISOString(),
+        startKm: 48250,
+        fuelLevel: 'Full',
+        totalPhotoCount: 28,
+        checklistNotes: JSON.stringify({ d2_farlar: 'Sol ön sinyal lambası zayıf' }),
+        damageDetails: JSON.stringify(['Sağ ön kapıda yüzeysel çizik (Ç)']),
+        generalNotes: 'Araç temiz ve eksiksiz teslim edildi.',
+      };
+    }
+    const html = buildZimmetEmailHtml(asg, { logoUrl: cfg.logoUrl });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(html);
+  } catch (error) {
+    res.status(500).json({ error: 'Zimmet mail önizlemesi hazırlanamadı', details: error.message });
   }
 });
 

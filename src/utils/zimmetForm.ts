@@ -81,45 +81,45 @@ export const PHOTO_CHECKLIST_SECTIONS: PhotoSectionDef[] = [
     code: 'A',
     title: 'A. Dış Gövde & Hassas Noktalar',
     slots: [
-      { id: 1, label: 'Tam Ön Cephe', vehicleGalleryCover: true },
-      { id: 2, label: 'Ön Sağ Çapraz (45°)', vehicleGalleryCover: true },
-      { id: 3, label: 'Tam Sağ Yan Profil', vehicleGalleryCover: true },
-      { id: 4, label: 'Arka Sağ Çapraz (45°)' },
-      { id: 5, label: 'Tam Arka Cephe', vehicleGalleryCover: true },
-      { id: 6, label: 'Arka Sol Çapraz (45°)' },
-      { id: 7, label: 'Tam Sol Yan Profil', vehicleGalleryCover: true },
-      { id: 8, label: 'Ön Sol Çapraz (45°)' },
-      { id: 9, label: 'Tavan Sacı (Dolu/Sürtme)' },
-      { id: 10, label: 'Ön Cam & HGS Etiketi' },
-      { id: 11, label: 'Arka & Yan Camlar' },
-      { id: 12, label: 'Sağ & Sol Yan Aynalar' },
+      { id: 1, label: 'Tam Ön Cephe', multi: true, vehicleGalleryCover: true },
+      { id: 2, label: 'Ön Sağ Çapraz (45°)', multi: true, vehicleGalleryCover: true },
+      { id: 3, label: 'Tam Sağ Yan Profil', multi: true, vehicleGalleryCover: true },
+      { id: 4, label: 'Arka Sağ Çapraz (45°)', multi: true },
+      { id: 5, label: 'Tam Arka Cephe', multi: true, vehicleGalleryCover: true },
+      { id: 6, label: 'Arka Sol Çapraz (45°)', multi: true },
+      { id: 7, label: 'Tam Sol Yan Profil', multi: true, vehicleGalleryCover: true },
+      { id: 8, label: 'Ön Sol Çapraz (45°)', multi: true },
+      { id: 9, label: 'Tavan Sacı (Dolu/Sürtme)', multi: true },
+      { id: 10, label: 'Ön Cam & HGS Etiketi', multi: true },
+      { id: 11, label: 'Arka & Yan Camlar', multi: true },
+      { id: 12, label: 'Sağ & Sol Yan Aynalar', multi: true },
     ],
   },
   {
     code: 'B',
     title: 'B. Alt Kısımlar, Lastik & İç Kabin',
     slots: [
-      { id: 13, label: 'Ön Tampon Altı & Marşpiyeller' },
+      { id: 13, label: 'Ön Tampon Altı & Marşpiyeller', multi: true },
       { id: 14, label: '4 Lastik Diş & Jant (Ayrı Ayrı)', multi: true },
-      { id: 15, label: 'Yakıt Depo Kapağı & İçi' },
-      { id: 16, label: 'Gösterge Paneli (Motor Çalışırken)', vehicleGalleryCover: true },
-      { id: 17, label: 'Orta Konsol, Multimedya & Vites' },
-      { id: 18, label: 'Direksiyon Simidi & Tuşlar' },
-      { id: 19, label: 'Ön Koltuklar (Sürücü & Yolcu)' },
-      { id: 20, label: 'Arka Koltuklar & Kemerler' },
-      { id: 21, label: 'Tavan Döşemesi & Güneşlikler' },
+      { id: 15, label: 'Yakıt Depo Kapağı & İçi', multi: true },
+      { id: 16, label: 'Gösterge Paneli (Motor Çalışırken)', multi: true, vehicleGalleryCover: true },
+      { id: 17, label: 'Orta Konsol, Multimedya & Vites', multi: true },
+      { id: 18, label: 'Direksiyon Simidi & Tuşlar', multi: true },
+      { id: 19, label: 'Ön Koltuklar (Sürücü & Yolcu)', multi: true },
+      { id: 20, label: 'Arka Koltuklar & Kemerler', multi: true },
+      { id: 21, label: 'Tavan Döşemesi & Güneşlikler', multi: true },
       { id: 22, label: '4 Kapı İç Döşemesi (Ayrı Ayrı)', multi: true },
-      { id: 23, label: 'Taban Halısı & Paspaslar' },
+      { id: 23, label: 'Taban Halısı & Paspaslar', multi: true },
     ],
   },
   {
     code: 'C',
     title: 'C. Bagaj, Motor, Evrak & Hasar',
     slots: [
-      { id: 24, label: 'Bagaj / Yük Bölümü İçi' },
-      { id: 25, label: 'Stepne Havuzu & Trafik Seti' },
-      { id: 26, label: 'Motor Kaputu Altı (Genel)' },
-      { id: 27, label: 'Ruhsat, Poliçe & Anahtarlar' },
+      { id: 24, label: 'Bagaj / Yük Bölümü İçi', multi: true },
+      { id: 25, label: 'Stepne Havuzu & Trafik Seti', multi: true },
+      { id: 26, label: 'Motor Kaputu Altı (Genel)', multi: true },
+      { id: 27, label: 'Ruhsat, Poliçe & Anahtarlar', multi: true },
       { id: 28, label: 'Mevcut Her Hasar (Uzak + Yakın)', multi: true, optionalIfUndamaged: true },
     ],
   },
@@ -146,6 +146,7 @@ export const TAAHHUT_TEXT =
   "TAAHHÜT: Teslim alan personel; aracı yukarıda belirtilen kilometre, yakıt seviyesi, evrak ve donanım durumuyla eksiksiz teslim aldığını, kullanım süresince Karayolları Trafik Kanunu'na uyacağını, kendi kusurundan kaynaklanan trafik cezaları ile tutanakta yer almayan sonradan oluşmuş hasarlardan sorumlu olacağını ve olası bir kaza anında olay yerini terk etmeden tutanak/polis raporu tutup şirket yetkilisine bilgi vereceğini kabul eder.";
 
 export type ChecklistMap = Record<string, string>;
+export type ChecklistNotesMap = Record<string, string>;
 
 export type TireDetailsMap = Record<
   'sagOn' | 'solOn' | 'sagArka' | 'solArka',
@@ -156,6 +157,13 @@ export interface CapturedPhotoEntry {
   url: string;
   capturedAt: string;
   slotTitle: string;
+}
+
+export interface ExtraPhotoEntry {
+  id: string;
+  label: string;
+  url: string;
+  capturedAt: string;
 }
 
 export type PhotoChecklistMap = Record<string, CapturedPhotoEntry[]>;

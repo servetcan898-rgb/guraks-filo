@@ -175,6 +175,7 @@ export const Vehicles = () => {
   const [vehicleAssignments, setVehicleAssignments] = useState<ZimmetPrintableAssignment[]>([]);
   const [isLoadingVehicleAssignments, setIsLoadingVehicleAssignments] = useState(false);
   const [selectedZimmetForm, setSelectedZimmetForm] = useState<ZimmetPrintableAssignment | null>(null);
+  const [managerUsers, setManagerUsers] = useState<{ id: string; name: string; username: string; email?: string; role: string }[]>([]);
 
   const withMediaVersion = (url?: string | null): string => {
     if (!url) return '';
@@ -422,9 +423,13 @@ export const Vehicles = () => {
   useEffect(() => {
     const fetchVehicles = async () => {
       try {
-        const response = await api.get('/vehicles');
-        const list = Array.isArray(response.data) ? response.data : [];
+        const [vehRes, mgrRes] = await Promise.all([
+          api.get('/vehicles'),
+          api.get('/users/managers').catch(() => ({ data: [] })),
+        ]);
+        const list = Array.isArray(vehRes.data) ? vehRes.data : [];
         setActiveVehicles([...list].sort((a, b) => comparePlates(a.plate, b.plate)));
+        setManagerUsers(Array.isArray(mgrRes.data) ? mgrRes.data : []);
       } catch (error) {
         console.error('Error fetching vehicles:', error);
       } finally {
@@ -1073,13 +1078,32 @@ export const Vehicles = () => {
                       </div>
                       <div className="md:col-span-2">
                         <label className="block text-sm font-extrabold mb-2 text-primary">Sorumlu Yönetici (Araç Sorumlusu)</label>
-                        <p className="text-xs text-foreground/60 mb-3">Bu aracı yöneten Araç Sorumlusu kullanıcısının Ad Soyad bilgisiyle eşleşir.</p>
-                        <Input name="manager" list="manager-suggestions" value={formValues.manager} onChange={(e) => setFormValues((p) => ({ ...p, manager: e.target.value }))} placeholder="Örn: Servetcan Küçüksolak" />
-                        <datalist id="manager-suggestions">
-                          {uniqueManagers.map((m) => (
-                            <option key={m} value={m} />
-                          ))}
-                        </datalist>
+                        <p className="text-xs text-foreground/60 mb-3">
+                          Sistemdeki Kullanıcı Yönetimi listesinde tanımlı araç sorumluları arasından seçin.
+                        </p>
+                        {(() => {
+                          const hasCurrent =
+                            !formValues.manager ||
+                            managerUsers.some((u) => u.name.trim().toLocaleLowerCase('tr-TR') === formValues.manager.trim().toLocaleLowerCase('tr-TR'));
+                          const selectOptions = [
+                            { label: 'Atanmamış (Seçilmedi)', value: '' },
+                            ...managerUsers.map((u) => ({
+                              label: `${u.name} (${u.role === 'admin' ? 'Tam Yetkili' : 'Araç Sorumlusu'}${u.email ? ` • ${u.email}` : ''})`,
+                              value: u.name,
+                            })),
+                            ...(!hasCurrent
+                              ? [{ label: `${formValues.manager} (Mevcut Kayıt)`, value: formValues.manager }]
+                              : []),
+                          ];
+                          return (
+                            <Select
+                              name="manager"
+                              value={formValues.manager}
+                              onChange={(e) => setFormValues((p) => ({ ...p, manager: e.target.value }))}
+                              options={selectOptions}
+                            />
+                          );
+                        })()}
                       </div>
                       {selectedOwnership === 'Kiralık (Dış Firma)' && (
                         <div className="md:col-span-2 bg-blue-500/10 border border-blue-500/20 p-4 rounded-xl space-y-3">
@@ -1679,7 +1703,7 @@ export const Vehicles = () => {
                     <h3 className="text-lg font-bold flex items-center gap-2">
                       <Key className="w-5 h-5 text-primary" /> Zimmet Formları ve Tutanaklar ({vehicleAssignments.length})
                     </h3>
-                    {isAdmin && !selectedVehiclePassive && (
+                    {!selectedVehiclePassive && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1949,6 +1973,26 @@ export const Vehicles = () => {
                   <ZimmetTutanagiPrintable
                     assignment={selectedZimmetForm}
                     onClose={() => setSelectedZimmetForm(null)}
+                    onDelete={
+                      isAdmin
+                        ? async () => {
+                            const label = selectedZimmetForm.formNo || selectedZimmetForm.plate;
+                            if (!window.confirm(`${label} zimmet kaydını silmek istediğinize emin misiniz?`)) return;
+                            try {
+                              await api.delete(`/assignments/${selectedZimmetForm.id}`);
+                              setVehicleAssignments((prev) => prev.filter((a) => a.id !== selectedZimmetForm.id));
+                              setSelectedZimmetForm(null);
+                              const vehRes = await api.get('/vehicles');
+                              const list = Array.isArray(vehRes.data) ? vehRes.data : [];
+                              setActiveVehicles([...list].sort((a, b) => comparePlates(a.plate, b.plate)));
+                              const updatedSelected = list.find((v: any) => v.id === selectedVehicle?.id);
+                              if (updatedSelected) setSelectedVehicle(updatedSelected);
+                            } catch (err: any) {
+                              alert(err?.response?.data?.error || 'Zimmet silinirken bir hata oluştu.');
+                            }
+                          }
+                        : undefined
+                    }
                   />
                 </motion.div>
               </div>

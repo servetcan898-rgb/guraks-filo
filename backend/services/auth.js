@@ -113,6 +113,7 @@ function sanitizeUser(u) {
   return {
     id: u.id,
     username: u.username,
+    email: u.email || '',
     name: u.name,
     role: u.role,
     roleLabel: u.role === 'admin' ? 'Tam Yetkili' : 'Araç Sorumlusu',
@@ -158,13 +159,16 @@ function requireAdmin(req, res, next) {
 async function getAllowedScope(prisma, reqUser) {
   if (!reqUser || reqUser.role === 'admin') return null;
   const targetManager = normalizeManagerName(reqUser.name);
-  if (!targetManager) {
+  const assignedIdSet = new Set(parseAssignedIds(reqUser.assignedVehicleIds));
+  if (!targetManager && assignedIdSet.size === 0) {
     return { idSet: new Set(), plateSet: new Set() };
   }
   const vehicles = await prisma.vehicle.findMany({
     select: { id: true, plate: true, manager: true },
   });
-  const matched = vehicles.filter((v) => normalizeManagerName(v.manager) === targetManager);
+  const matched = vehicles.filter(
+    (v) => assignedIdSet.has(String(v.id)) || (targetManager && normalizeManagerName(v.manager) === targetManager)
+  );
   return {
     idSet: new Set(matched.map((v) => v.id)),
     plateSet: new Set(matched.map((v) => v.plate)),

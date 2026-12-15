@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Users, Plus, ShieldCheck, Car, Pencil, Trash2, X, Lock, UserCheck
+  Users, Plus, ShieldCheck, Car, Pencil, Trash2, X, Lock, UserCheck, Mail
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../services/api';
@@ -9,6 +9,7 @@ import { useAuthStore } from '../store/authStore';
 interface ManagedUser {
   id: string;
   username: string;
+  email?: string;
   name: string;
   role: 'admin' | 'manager';
   roleLabel: string;
@@ -39,6 +40,7 @@ export const UsersPage = () => {
 
   const [formName, setFormName] = useState('');
   const [formUsername, setFormUsername] = useState('');
+  const [formEmail, setFormEmail] = useState('');
   const [formPassword, setFormPassword] = useState('');
   const [formRole, setFormRole] = useState<'admin' | 'manager'>('manager');
   const [formActive, setFormActive] = useState(true);
@@ -82,6 +84,7 @@ export const UsersPage = () => {
     setEditingUser(null);
     setFormName('');
     setFormUsername('');
+    setFormEmail('');
     setFormPassword('');
     setFormRole('manager');
     setFormActive(true);
@@ -93,6 +96,7 @@ export const UsersPage = () => {
     setEditingUser(u);
     setFormName(u.name);
     setFormUsername(u.username);
+    setFormEmail(u.email || '');
     setFormPassword('');
     setFormRole(u.role);
     setFormActive(u.isActive);
@@ -109,6 +113,7 @@ export const UsersPage = () => {
         const payload: any = {
           name: formName,
           username: formUsername,
+          email: formEmail,
           role: formRole,
           isActive: formActive,
         };
@@ -122,6 +127,7 @@ export const UsersPage = () => {
         const res = await api.post('/users', {
           name: formName,
           username: formUsername,
+          email: formEmail,
           password: formPassword,
           role: formRole,
         });
@@ -240,7 +246,13 @@ export const UsersPage = () => {
                           </p>
                         </div>
                       </td>
-                      <td className="p-3 xl:p-4 font-mono text-xs font-bold text-foreground/80">@{u.username}</td>
+                      <td className="p-3 xl:p-4">
+                        <div className="font-mono text-xs font-bold text-foreground/80">@{u.username}</div>
+                        <div className={`text-[11px] font-semibold mt-0.5 flex items-center gap-1 ${u.email ? 'text-foreground/60' : 'text-amber-500'}`}>
+                          <Mail className="w-3 h-3 shrink-0" />
+                          {u.email || 'E-posta girilmemiş'}
+                        </div>
+                      </td>
                       <td className="p-3 xl:p-4">
                         {u.role === 'admin' ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-500 border border-orange-500/25 text-xs font-black">
@@ -375,6 +387,24 @@ export const UsersPage = () => {
                       className="w-full px-3.5 py-2.5 rounded-xl bg-background border border-border text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold mb-1.5 text-foreground/75 flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-primary" />
+                    E-Posta Adresi (Zorunlu) *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={formEmail}
+                    onChange={(e) => setFormEmail(e.target.value)}
+                    placeholder="ornek@guraks.com.tr"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-background border border-border text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                  <p className="text-[11px] text-foreground/55 mt-1">
+                    Bu kullanıcı araç zimmeti oluşturduğunda zimmet formu çıktısı otomatik olarak bu adrese gönderilir.
+                  </p>
                 </div>
 
                 <div>

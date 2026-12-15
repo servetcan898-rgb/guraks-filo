@@ -10,6 +10,7 @@ datasource db {
 model User {
   id                 String   @id @default(uuid())
   username           String   @unique
+  email              String?
   passwordHash       String
   name               String
   role               String   @default("manager") // admin | manager
@@ -98,11 +99,14 @@ model Assignment {
   driverLicenseClass  String?
   driverLicenseExpiry String?
   checklistData       String?   // JSON: 24 control items (B/C/D/E)
+  checklistNotes      String?   // JSON: itemId -> note when issue/missing selected
   tireSeason          String?   // Yaz, Kış, 4M
   tireDetails         String?   // JSON: { sagOn, solOn, sagArka, solArka }
-  damageDetails       String?   // JSON: 1..7 descriptions
+  damageDetails       String?   // JSON: dynamic array of damage descriptions
+  generalNotes        String?   // Genel zimmet/teslimat notu
   photoArchiveFolder  String?
   photoChecklistData  String?   // JSON: slots 1..28 -> [{ url, capturedAt }]
+  extraPhotosData     String?   // JSON: additional custom angles -> [{ id, label, url, capturedAt }]
   totalPhotoCount     Int       @default(0)
   
   // Damage Tracking (can store URLs to images uploaded via Multer)
@@ -121,6 +125,8 @@ model Assignment {
   delivererSignedAt     DateTime?
   receiverSignature     String?   // URL to signature image
   receiverSignedAt      DateTime?
+  receiverEmail         String?
+  createdByUserId       String?
 
   isDemo      Boolean  @default(false)
   createdAt   DateTime @default(now())

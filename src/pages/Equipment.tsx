@@ -20,6 +20,8 @@ import {
   FileText,
   Sparkles,
   Search,
+  Lock,
+  Mail,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Select } from '../components/ui/Select';
@@ -51,7 +53,13 @@ import {
   formatTrDateTime,
   formatTrDateOnly,
 } from '../utils/zimmetForm';
-import type { ChecklistMap, TireDetailsMap, PhotoChecklistMap } from '../utils/zimmetForm';
+import type {
+  ChecklistMap,
+  ChecklistNotesMap,
+  TireDetailsMap,
+  PhotoChecklistMap,
+  ExtraPhotoEntry,
+} from '../utils/zimmetForm';
 
 interface Assignment extends ZimmetPrintableAssignment {
   signatures: {
@@ -204,16 +212,20 @@ interface WizardFormState {
   driverLicenseClass: string;
   driverLicenseExpiry: string;
   checklistData: ChecklistMap;
+  checklistNotes: ChecklistNotesMap;
   tireSeason: 'Yaz' | 'Kış' | '4M';
   tireDetails: TireDetailsMap;
   damageImage: string;
   damageLogs: string[];
   damageDetails: string[];
+  generalNotes: string;
   exteriorNotes: string;
   equipmentNotes: string;
   photoChecklistData: PhotoChecklistMap;
+  extraPhotosData: ExtraPhotoEntry[];
   delivererSignature: string;
   receiverSignature: string;
+  receiverEmail: string;
 }
 
 const WIZARD_STEPS = [
@@ -227,6 +239,7 @@ const WIZARD_STEPS = [
 export const Equipment = () => {
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'admin';
+  const canManageZimmet = user?.role === 'admin' || user?.role === 'manager';
   const [activeTab, setActiveTab] = useState<'aktif' | 'gecmis'>('aktif');
   const [isWizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(1);
@@ -240,9 +253,11 @@ export const Equipment = () => {
   const [isSavingWizard, setIsSavingWizard] = useState(false);
   const [isParsingLicense, setIsParsingLicense] = useState(false);
   const [licenseStatusMsg, setLicenseStatusMsg] = useState<{ type: 'ok' | 'warn'; text: string } | null>(null);
-  const [uploadingSlotId, setUploadingSlotId] = useState<number | null>(null);
+  const [uploadingSlotId, setUploadingSlotId] = useState<number | string | null>(null);
   const [photoFilter, setPhotoFilter] = useState<'all' | 'missing' | 'done'>('all');
   const [plateSearch, setPlateSearch] = useState('');
+  const [extraAngleLabel, setExtraAngleLabel] = useState('');
+  const [lastMailBanner, setLastMailBanner] = useState<{ sent: boolean; text: string } | null>(null);
 
   const createInitialWizardState = (): WizardFormState => {
     const now = new Date();
@@ -266,16 +281,20 @@ export const Equipment = () => {
       driverLicenseClass: '',
       driverLicenseExpiry: '',
       checklistData: createDefaultChecklist(),
+      checklistNotes: {},
       tireSeason: 'Yaz',
       tireDetails: createDefaultTireDetails(),
       damageImage: '',
       damageLogs: [],
       damageDetails: Array(7).fill(''),
+      generalNotes: '',
       exteriorNotes: '',
       equipmentNotes: '',
       photoChecklistData: {},
+      extraPhotosData: [],
       delivererSignature: '',
       receiverSignature: '',
+      receiverEmail: '',
     };
   };
 
@@ -370,6 +389,7 @@ export const Equipment = () => {
     setLicenseStatusMsg(null);
     setPhotoFilter('all');
     setPlateSearch('');
+    setExtraAngleLabel('');
     setWizardOpen(true);
     try {
       const res = await api.get('/assignments/next-form-no');
@@ -528,11 +548,61 @@ export const Equipment = () => {
     });
   };
 
+  const handleCaptureExtraAnglePhotos = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingSlotId('extra');
+    const folderPath = getArchiveFolder(wizardForm.plate, wizardForm.formNo);
+    const label = extraAngleLabel.trim() || 'Farklı Açı';
+    try {
+      const added: ExtraPhotoEntry[] = [];
+      for (const rawFile of Array.from(files)) {
+        const nextIdx = wizardForm.extraPhotosData.length + added.length + 1;
+        const { file: stampedFile, capturedAt } = await stampPhotoWithTimestamp(
+          rawFile,
+          wizardForm.plate || 'ARAC',
+          28 + nextIdx,
+          label,
+          wizardForm.startDateTime
+        );
+        const url = await uploadWizardFile(
+          stampedFile,
+          folderPath,
+          wizardForm.plate || 'ARAC',
+          `Ek_Aci_${nextIdx}_${label}`
+        );
+        if (url) {
+          added.push({
+            id: `${Date.now()}_${nextIdx}`,
+            label,
+            url,
+            capturedAt,
+          });
+        }
+      }
+      if (added.length > 0) {
+        setWizardForm((prev) => ({
+          ...prev,
+          extraPhotosData: [...prev.extraPhotosData, ...added],
+        }));
+        setExtraAngleLabel('');
+      }
+    } finally {
+      setUploadingSlotId(null);
+    }
+  };
+
+  const removeExtraPhoto = (idToRemove: string) => {
+    setWizardForm((prev) => ({
+      ...prev,
+      extraPhotosData: prev.extraPhotosData.filter((p) => p.id !== idToRemove),
+    }));
+  };
+
   const syncDamageDiagram = (dataUrl: string, logs: string[]) => {
     setWizardForm((prev) => {
-      const nextDetails = Array.from({ length: 7 }, (_, i) => {
+      const rowCount = Math.max(7, logs.length, prev.damageDetails.length);
+      const nextDetails = Array.from({ length: rowCount }, (_, i) => {
         if (logs[i]) return logs[i];
-        // Preserve manual notes typed beyond automatic log count unless it was previously auto-filled
         return prev.damageDetails[i] || '';
       });
       return {
@@ -544,10 +614,9 @@ export const Equipment = () => {
     });
   };
 
-  const totalCapturedPhotos = Object.values(wizardForm.photoChecklistData).reduce(
-    (sum, list) => sum + (list?.length || 0),
-    0
-  );
+  const totalCapturedPhotos =
+    Object.values(wizardForm.photoChecklistData).reduce((sum, list) => sum + (list?.length || 0), 0) +
+    wizardForm.extraPhotosData.length;
   const completedMandatorySlots = ALL_PHOTO_SLOTS.filter(
     (s) => !s.optionalIfUndamaged && (wizardForm.photoChecklistData[String(s.id)]?.length || 0) > 0
   ).length;
@@ -630,6 +699,12 @@ export const Equipment = () => {
           }
         }
       }
+      for (const extra of wizardForm.extraPhotosData) {
+        if (extra?.url && !seenUrls.has(extra.url)) {
+          seenUrls.add(extra.url);
+          galleryPhotos.push(extra.url);
+        }
+      }
 
       const nowIso = new Date().toISOString();
       const startDateIso = wizardForm.startDateTime
@@ -637,9 +712,13 @@ export const Equipment = () => {
         : nowIso;
 
       const cleanedDetails = wizardForm.damageDetails.map((d) => d.trim()).filter(Boolean);
+      const cleanedChecklistNotes: ChecklistNotesMap = {};
+      Object.entries(wizardForm.checklistNotes).forEach(([k, v]) => {
+        const trimmed = String(v || '').trim();
+        if (trimmed) cleanedChecklistNotes[k] = trimmed;
+      });
 
       const payload = {
-        formNo,
         operationType: wizardForm.operationType,
         vehicleId: vehicle.id,
         personnel: wizardForm.personnel.trim(),
@@ -659,11 +738,14 @@ export const Equipment = () => {
         driverLicenseClass: wizardForm.driverLicenseClass.trim() || null,
         driverLicenseExpiry: wizardForm.driverLicenseExpiry || null,
         checklistData: JSON.stringify(wizardForm.checklistData),
+        checklistNotes: JSON.stringify(cleanedChecklistNotes),
         tireSeason: wizardForm.tireSeason,
         tireDetails: JSON.stringify(wizardForm.tireDetails),
         damageDetails: JSON.stringify(cleanedDetails),
+        generalNotes: wizardForm.generalNotes.trim() || null,
         photoArchiveFolder: `/${folderPath}`,
         photoChecklistData: JSON.stringify(wizardForm.photoChecklistData),
+        extraPhotosData: JSON.stringify(wizardForm.extraPhotosData),
         totalPhotoCount: totalCapturedPhotos,
         exteriorNotes: cleanedDetails.join(' | ') || wizardForm.exteriorNotes || '',
         damageImage: damageUrl || wizardForm.damageImage || null,
@@ -673,11 +755,13 @@ export const Equipment = () => {
         delivererSignedAt: nowIso,
         receiverSignature: receiverUrl || wizardForm.receiverSignature,
         receiverSignedAt: nowIso,
+        receiverEmail: wizardForm.receiverEmail.trim() || null,
         vehiclePhotoUrls: galleryPhotos,
       };
 
       const res = await api.post('/assignments', payload);
       const created = mapAssignmentRow(res.data);
+      const mailStatus = res.data?.mailStatus;
 
       setAssignments((prev) => [created, ...prev]);
       setActiveVehicles((prev) =>
@@ -696,6 +780,19 @@ export const Equipment = () => {
 
       setWizardOpen(false);
       setSelectedAssignment(created);
+      if (mailStatus?.sent) {
+        setLastMailBanner({
+          sent: true,
+          text: `Zimmet tutanağı PDF eki (${mailStatus.filename || 'Zimmet_Tutanagi.pdf'}) ile otomatik mail gönderildi. Alıcı: ${mailStatus.to}${mailStatus.cc ? ` • CC: ${mailStatus.cc}` : ''}`,
+        });
+      } else if (mailStatus && !mailStatus.sent) {
+        setLastMailBanner({
+          sent: false,
+          text: `Zimmet tutanağı oluşturuldu ancak otomatik e-posta gönderilemedi: ${mailStatus.error || 'SMTP / Apps Script ayarı eksik'}`,
+        });
+      } else {
+        setLastMailBanner(null);
+      }
     } catch (error: any) {
       console.error('Zimmet kaydedilirken hata:', error);
       alert(error?.response?.data?.error || 'Zimmet kaydedilirken bir hata oluştu.');
@@ -758,6 +855,31 @@ export const Equipment = () => {
     } catch (error) {
       console.error('İade kaydedilirken hata:', error);
       alert('İade işlemi kaydedilemedi.');
+    }
+  };
+
+  const handleDeleteAssignment = async (asg: Assignment) => {
+    if (!isAdmin) return;
+    const label = asg.formNo || asg.plate;
+    if (!window.confirm(`${label} zimmet kaydını silmek istediğinize emin misiniz?`)) return;
+    try {
+      await api.delete(`/assignments/${asg.id}`);
+      const remaining = assignments.filter((item) => item.id !== asg.id);
+      setAssignments(remaining);
+      if (selectedAssignment?.id === asg.id) setSelectedAssignment(null);
+      const hasOtherActive = remaining.some((item) => item.plate === asg.plate && item.status === 'Aktif');
+      setActiveVehicles((prev) =>
+        prev.map((v) => {
+          if (v.plate !== asg.plate) return v;
+          if (!hasOtherActive && !isPassiveVehicle(v)) {
+            return { ...v, status: 'Boşta', assignedPersonnel: null };
+          }
+          return v;
+        })
+      );
+    } catch (error: any) {
+      console.error('Zimmet silinemedi:', error);
+      alert(error?.response?.data?.error || 'Zimmet silinirken bir hata oluştu.');
     }
   };
 
@@ -848,7 +970,7 @@ export const Equipment = () => {
 
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 print:hidden">
             <ExportDropdown onExportPDF={() => window.print()} onExportExcel={handleExportExcel} />
-            {isAdmin && (
+            {canManageZimmet && (
               <button
                 onClick={openNewWizard}
                 className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base rounded-xl bg-blue-500 text-white font-bold shadow-lg shadow-blue-500/20 hover:opacity-90 transition-all active:scale-95 whitespace-nowrap"
@@ -946,7 +1068,7 @@ export const Equipment = () => {
                       >
                         Tutanağı Aç
                       </button>
-                      {asg.status === 'Aktif' && isAdmin && (
+                      {asg.status === 'Aktif' && canManageZimmet && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -956,6 +1078,19 @@ export const Equipment = () => {
                           className="flex-1 text-xs font-bold py-2 bg-orange-500/10 text-orange-600 border border-orange-500/20 rounded-xl hover:bg-orange-500 hover:text-white transition-colors"
                         >
                           İade Al
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteAssignment(asg);
+                          }}
+                          className="px-3 py-2 text-xs font-bold bg-red-500/10 text-red-600 border border-red-500/20 rounded-xl hover:bg-red-500 hover:text-white transition-colors"
+                          title="Zimmeti Sil"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
@@ -1052,7 +1187,7 @@ export const Equipment = () => {
                             >
                               Tutanak
                             </button>
-                            {asg.status === 'Aktif' && isAdmin && (
+                            {asg.status === 'Aktif' && canManageZimmet && (
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1061,6 +1196,19 @@ export const Equipment = () => {
                                 className="text-xs font-bold px-3 py-1.5 bg-orange-500/10 text-orange-600 border border-orange-500/20 rounded-lg hover:bg-orange-500 hover:text-white transition-colors"
                               >
                                 İade Al
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteAssignment(asg);
+                                }}
+                                className="text-xs font-bold px-2.5 py-1.5 bg-red-500/10 text-red-600 border border-red-500/20 rounded-lg hover:bg-red-500 hover:text-white transition-colors"
+                                title="Zimmeti Sil"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             )}
                           </div>
@@ -1177,8 +1325,13 @@ export const Equipment = () => {
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold mb-1.5 text-foreground/70">Otomatik Form No</label>
-                        <Input value={wizardForm.formNo} readOnly className="font-mono font-bold bg-accent/40" />
+                        <label className="block text-xs font-bold mb-1.5 text-foreground/70">
+                          Otomatik Form No (Sabit / Değiştirilemez)
+                        </label>
+                        <div className="h-10 px-3 rounded-xl border border-border bg-accent/50 flex items-center justify-between gap-2 text-sm font-mono font-black text-foreground/80 select-none cursor-not-allowed">
+                          <span>{wizardForm.formNo || 'Üretiliyor...'}</span>
+                          <Lock className="w-3.5 h-3.5 text-foreground/45 shrink-0" />
+                        </div>
                       </div>
 
                       <div>
@@ -1252,6 +1405,20 @@ export const Equipment = () => {
                             ))}
                           </div>
                         )}
+                        {wizardForm.operationType === 'Teslim' &&
+                          activeVehicles.some((v) => !isPassiveVehicle(v) && (v.status === 'Zimmetli' || v.status === 'Serviste')) && (
+                            <p className="text-[11px] text-foreground/60 font-medium pt-0.5">
+                              Zimmetli aracı devretmek için{' '}
+                              <button
+                                type="button"
+                                onClick={() => setWizardForm((prev) => ({ ...prev, operationType: 'Devir' }))}
+                                className="font-extrabold text-blue-600 hover:underline"
+                              >
+                                İşlem Türünü &quot;Devir&quot; seçin
+                              </button>
+                              .
+                            </p>
+                          )}
                       </div>
 
                       <div className="p-3 rounded-2xl border border-border bg-accent/15">
@@ -1503,43 +1670,60 @@ export const Equipment = () => {
                           <div className="divide-y divide-border">
                             {section.items.map((item) => {
                               const currentVal = wizardForm.checklistData[item.id] || item.okOption;
+                              const isIssueSelected = currentVal === item.issueOption;
+                              const noteVal = wizardForm.checklistNotes[item.id] || '';
                               return (
-                                <div key={item.id} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
-                                  <span className="text-xs sm:text-sm font-semibold leading-snug">{item.label}</span>
-                                  <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setWizardForm((prev) => ({
-                                          ...prev,
-                                          checklistData: { ...prev.checklistData, [item.id]: item.okOption },
-                                        }))
-                                      }
-                                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                                        currentVal === item.okOption
-                                          ? 'bg-emerald-500 text-white border-emerald-500'
-                                          : 'bg-accent/40 border-border text-foreground/60'
-                                      }`}
-                                    >
-                                      {item.okOption}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setWizardForm((prev) => ({
-                                          ...prev,
-                                          checklistData: { ...prev.checklistData, [item.id]: item.issueOption },
-                                        }))
-                                      }
-                                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                                        currentVal === item.issueOption
-                                          ? 'bg-red-500 text-white border-red-500'
-                                          : 'bg-accent/40 border-border text-foreground/60'
-                                      }`}
-                                    >
-                                      {item.issueOption}
-                                    </button>
+                                <div key={item.id} className="p-3 space-y-2">
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+                                    <span className="text-xs sm:text-sm font-semibold leading-snug">{item.label}</span>
+                                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setWizardForm((prev) => ({
+                                            ...prev,
+                                            checklistData: { ...prev.checklistData, [item.id]: item.okOption },
+                                          }))
+                                        }
+                                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                                          currentVal === item.okOption
+                                            ? 'bg-emerald-500 text-white border-emerald-500'
+                                            : 'bg-accent/40 border-border text-foreground/60'
+                                        }`}
+                                      >
+                                        {item.okOption}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setWizardForm((prev) => ({
+                                            ...prev,
+                                            checklistData: { ...prev.checklistData, [item.id]: item.issueOption },
+                                          }))
+                                        }
+                                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                                          isIssueSelected
+                                            ? 'bg-red-500 text-white border-red-500'
+                                            : 'bg-accent/40 border-border text-foreground/60'
+                                        }`}
+                                      >
+                                        {item.issueOption}
+                                      </button>
+                                    </div>
                                   </div>
+                                  {isIssueSelected && (
+                                    <Input
+                                      value={noteVal}
+                                      onChange={(e) =>
+                                        setWizardForm((prev) => ({
+                                          ...prev,
+                                          checklistNotes: { ...prev.checklistNotes, [item.id]: e.target.value },
+                                        }))
+                                      }
+                                      placeholder="Detay / Not düşebilirsiniz (örn: Sol ön sinyal lambası arızalı)..."
+                                      className="h-9 text-xs border-red-500/35 bg-red-500/5"
+                                    />
+                                  )}
                                 </div>
                               );
                             })}
@@ -1571,16 +1755,29 @@ export const Equipment = () => {
                     />
 
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {/* 1..7 Damage Details */}
+                      {/* Dynamic Damage Details (unlimited rows) + General Note */}
                       <div className="p-4 rounded-2xl border border-border bg-accent/15 space-y-2.5">
-                        <h4 className="font-extrabold text-sm">Tespit Edilen Hasar / Eksik Detayları (1–7)</h4>
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="font-extrabold text-sm">
+                            Tespit Edilen Hasar / Eksik Detayları ({wizardForm.damageDetails.filter((d) => d.trim()).length})
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setWizardForm((prev) => ({ ...prev, damageDetails: [...prev.damageDetails, ''] }))
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-600 border border-blue-500/20 text-xs font-bold hover:bg-blue-500 hover:text-white transition-colors"
+                          >
+                            + Satır Ekle
+                          </button>
+                        </div>
                         <p className="text-xs text-foreground/60">
-                          Şema üzerindeki işaretlemeler otomatik satır oluşturur; ek açıklamaları yazabilirsiniz.
+                          Şema üzerindeki tüm işaretlemeler otomatik satır olarak eklenir; sınırsız satır veya genel not ekleyebilirsiniz.
                         </p>
-                        <div className="space-y-1.5">
+                        <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
                           {wizardForm.damageDetails.map((val, idx) => (
                             <div key={idx} className="flex items-center gap-2">
-                              <span className="text-xs font-black text-foreground/50 w-5">{idx + 1}.</span>
+                              <span className="text-xs font-black text-foreground/50 w-6 shrink-0">{idx + 1}.</span>
                               <Input
                                 value={val}
                                 onChange={(e) => {
@@ -1593,6 +1790,19 @@ export const Equipment = () => {
                               />
                             </div>
                           ))}
+                        </div>
+
+                        <div className="pt-2 border-t border-border/60">
+                          <label className="block text-xs font-extrabold mb-1 text-foreground/80">
+                            Genel Zimmet / Teslimat Notu (İsteğe Bağlı)
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={wizardForm.generalNotes}
+                            onChange={(e) => setWizardForm((prev) => ({ ...prev, generalNotes: e.target.value }))}
+                            placeholder="Zimmet sırasında eklemek istediğiniz genel açıklama veya uyarıları buraya yazabilirsiniz..."
+                            className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                          />
                         </div>
                       </div>
 
@@ -1809,14 +2019,14 @@ export const Equipment = () => {
                                     ) : (
                                       <>
                                         <Camera className="w-3.5 h-3.5" />
-                                        {entries.length > 0 ? (slot.multi ? 'Açı Ekle' : 'Yeniden Çek') : 'Fotoğraf Çek / Yükle'}
+                                        {entries.length > 0 ? 'Farklı Açı Ekle' : 'Fotoğraf Çek / Yükle'}
                                       </>
                                     )}
                                     <input
                                       type="file"
                                       accept="image/*"
                                       capture="environment"
-                                      multiple={Boolean(slot.multi)}
+                                      multiple
                                       disabled={isUploadingThis}
                                       className="hidden"
                                       onChange={(e) => {
@@ -1832,6 +2042,80 @@ export const Equipment = () => {
                         </div>
                       );
                     })}
+
+                    {/* Extra Custom Angle Photos Block */}
+                    <div className="p-4 rounded-2xl border-2 border-dashed border-blue-500/35 bg-blue-500/5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="font-extrabold text-sm text-blue-700 dark:text-blue-300">
+                            Farklı / Özel Açı Fotoğraf Ekle ({wizardForm.extraPhotosData.length})
+                          </h4>
+                          <p className="text-xs text-foreground/60">
+                            28 standart pozisyon dışında eklemek istediğiniz farklı açıları başlık yazarak ekleyebilirsiniz.
+                          </p>
+                        </div>
+                      </div>
+
+                      {wizardForm.extraPhotosData.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {wizardForm.extraPhotosData.map((extra) => (
+                            <div
+                              key={extra.id}
+                              className="relative w-24 rounded-xl overflow-hidden border border-border bg-background"
+                            >
+                              <img
+                                src={resolveAssetUrl(extra.url)}
+                                alt={extra.label}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-16 object-cover"
+                              />
+                              <div className="p-1 text-[10px] font-bold truncate text-center">{extra.label}</div>
+                              <button
+                                type="button"
+                                onClick={() => removeExtraPhoto(extra.id)}
+                                className="absolute top-1 right-1 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center"
+                                title="Kaldır"
+                              >
+                                <Trash2 className="w-2.5 h-2.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <Input
+                          value={extraAngleLabel}
+                          onChange={(e) => setExtraAngleLabel(e.target.value)}
+                          placeholder="Açı açıklaması (örn: Sağ Ön Çamurluk Altı, Tavan Arka Köşe)..."
+                          className="h-10 text-xs sm:text-sm flex-1"
+                        />
+                        <label className="cursor-pointer px-4 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shrink-0 transition-colors">
+                          {uploadingSlotId === 'extra' ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" /> Damgalanıyor...
+                            </>
+                          ) : (
+                            <>
+                              <Camera className="w-4 h-4" /> Farklı Açı Çek / Yükle
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            multiple
+                            disabled={uploadingSlotId === 'extra'}
+                            className="hidden"
+                            onChange={(e) => {
+                              handleCaptureExtraAnglePhotos(e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -1901,6 +2185,24 @@ export const Equipment = () => {
                         onSave={(data) => setWizardForm((prev) => ({ ...prev, receiverSignature: data }))}
                       />
                     </div>
+
+                    {/* Optional Receiver Email for Automatic Zimmet Notification */}
+                    <div className="p-3.5 rounded-2xl border border-blue-500/25 bg-blue-500/5 space-y-1.5">
+                      <label className="block text-xs font-extrabold text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
+                        <Mail className="w-3.5 h-3.5" />
+                        Zimmetlenen Kişi E-Posta Adresi (İsteğe Bağlı)
+                      </label>
+                      <Input
+                        type="email"
+                        value={wizardForm.receiverEmail}
+                        onChange={(e) => setWizardForm((prev) => ({ ...prev, receiverEmail: e.target.value }))}
+                        placeholder="ornek@superonline.net (Girilirse zimmet tutanağı PDF'i otomatik gönderilir)"
+                        className="h-10 text-xs sm:text-sm"
+                      />
+                      <p className="text-[11px] text-foreground/60">
+                        Zimmet tamamlandığında tutanak PDF&apos;i kayıtlı araç sorumlunuza{wizardForm.receiverEmail.trim() ? `, ${wizardForm.receiverEmail.trim()} adresine` : ''} ve bilgi (CC) olarak <strong>aracbakim@guraks.com.tr</strong> adresine otomatik gönderilir.
+                      </p>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1962,11 +2264,32 @@ export const Equipment = () => {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 16 }}
-              className="w-full max-w-5xl print:max-w-none my-2 print:my-0"
+              className="w-full max-w-5xl print:max-w-none my-2 print:my-0 space-y-3"
             >
+              {lastMailBanner && (
+                <div
+                  className={`print:hidden max-w-[920px] mx-auto px-4 py-2.5 rounded-2xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 ${
+                    lastMailBanner.sent
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/15 border-amber-500/30 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Mail className="w-4 h-4 shrink-0" />
+                    {lastMailBanner.text}
+                  </span>
+                  <button type="button" onClick={() => setLastMailBanner(null)} className="text-xs px-2 py-0.5 rounded hover:bg-black/10">
+                    ✕
+                  </button>
+                </div>
+              )}
               <ZimmetTutanagiPrintable
                 assignment={selectedAssignment}
-                onClose={() => setSelectedAssignment(null)}
+                onClose={() => {
+                  setSelectedAssignment(null);
+                  setLastMailBanner(null);
+                }}
+                onDelete={isAdmin ? () => handleDeleteAssignment(selectedAssignment) : undefined}
               />
             </motion.div>
           </div>

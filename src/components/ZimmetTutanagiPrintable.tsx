@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Printer, X, Camera, FolderOpen, FileBadge2, ExternalLink } from 'lucide-react';
+import { Download, Printer, X, Camera, FolderOpen, FileBadge2, ExternalLink, Trash2 } from 'lucide-react';
 import { resolveAssetUrl } from '../services/api';
 import { EXTERIOR_SVG } from '../utils/VehicleTemplates';
 import {
@@ -21,9 +21,11 @@ import {
 } from '../utils/zimmetForm';
 import type {
   ChecklistMap,
+  ChecklistNotesMap,
   TireDetailsMap,
   PhotoChecklistMap,
   CapturedPhotoEntry,
+  ExtraPhotoEntry,
 } from '../utils/zimmetForm';
 
 export interface ZimmetPrintableAssignment {
@@ -52,11 +54,14 @@ export interface ZimmetPrintableAssignment {
   driverLicenseClass?: string | null;
   driverLicenseExpiry?: string | null;
   checklistData?: string | null;
+  checklistNotes?: string | null;
   tireSeason?: string | null;
   tireDetails?: string | null;
   damageDetails?: string | null;
+  generalNotes?: string | null;
   photoArchiveFolder?: string | null;
   photoChecklistData?: string | null;
+  extraPhotosData?: string | null;
   totalPhotoCount?: number;
   exteriorNotes?: string | null;
   damageImage?: string | null;
@@ -72,6 +77,7 @@ export interface ZimmetPrintableAssignment {
 interface Props {
   assignment: ZimmetPrintableAssignment;
   onClose?: () => void;
+  onDelete?: () => void;
 }
 
 const CheckMark = ({ checked, danger }: { checked: boolean; danger?: boolean }) => (
@@ -88,7 +94,7 @@ const CheckMark = ({ checked, danger }: { checked: boolean; danger?: boolean }) 
   </span>
 );
 
-export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
+export const ZimmetTutanagiPrintable = ({ assignment, onClose, onDelete }: Props) => {
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [lightboxCaption, setLightboxCaption] = useState<string>('');
 
@@ -96,6 +102,7 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
     ...createDefaultChecklist(),
     ...safeParseJson<ChecklistMap>(assignment.checklistData, {}),
   };
+  const checklistNotes: ChecklistNotesMap = safeParseJson<ChecklistNotesMap>(assignment.checklistNotes, {});
 
   const tireDetails: TireDetailsMap = {
     ...createDefaultTireDetails(),
@@ -107,18 +114,33 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
     : safeParseJson<string[]>(assignment.damageLogs as string, []);
 
   const parsedDamageDetails = safeParseJson<string[]>(assignment.damageDetails, []);
-  const combinedDamageLines = parsedDamageDetails.some((x) => String(x || '').trim().length > 0)
+  const combinedDamageLines = (parsedDamageDetails.some((x) => String(x || '').trim().length > 0)
     ? parsedDamageDetails
-    : rawDamageLogs;
+    : rawDamageLogs
+  ).filter((x) => String(x || '').trim().length > 0);
 
-  const damageRows: string[] = Array.from({ length: 7 }, (_, i) => {
+  const damageRowCount = Math.max(7, combinedDamageLines.length);
+  const damageRows: string[] = Array.from({ length: damageRowCount }, (_, i) => {
     const val = combinedDamageLines[i] ? String(combinedDamageLines[i]).trim() : '';
-    if (i === 0 && !val && assignment.exteriorNotes) return assignment.exteriorNotes;
+    if (i === 0 && !val && assignment.exteriorNotes && !assignment.generalNotes) return assignment.exteriorNotes;
     return val;
   });
 
+  const generalNotesText = String(assignment.generalNotes || '').trim();
+  const equipmentNotesText = String(assignment.equipmentNotes || '').trim();
+
   const photoMap: PhotoChecklistMap = safeParseJson<PhotoChecklistMap>(assignment.photoChecklistData, {});
-  const allCapturedPhotos: CapturedPhotoEntry[] = Object.values(photoMap).flat().filter((p) => Boolean(p?.url));
+  const extraPhotos: ExtraPhotoEntry[] = safeParseJson<ExtraPhotoEntry[]>(assignment.extraPhotosData, []).filter(
+    (p) => Boolean(p?.url)
+  );
+  const allCapturedPhotos: CapturedPhotoEntry[] = [
+    ...Object.values(photoMap).flat().filter((p) => Boolean(p?.url)),
+    ...extraPhotos.map((p, idx) => ({
+      url: p.url,
+      capturedAt: p.capturedAt,
+      slotTitle: `Ek Açı #${idx + 1}: ${p.label || 'Farklı Açı'}`,
+    })),
+  ];
   const computedPhotoCount = assignment.totalPhotoCount || allCapturedPhotos.length;
 
   const opType = assignment.operationType || 'Teslim';
@@ -162,6 +184,15 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
           >
             <Printer className="w-4 h-4" /> PDF Kaydet / Yazdır
           </button>
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              className="flex items-center gap-1 px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/25 text-red-600 hover:bg-red-500 hover:text-white text-xs sm:text-sm font-bold transition-colors"
+            >
+              <Trash2 className="w-4 h-4" /> Sil
+            </button>
+          )}
           {onClose && (
             <button
               type="button"
@@ -340,19 +371,25 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
                 <div className="divide-y divide-slate-300">
                   {sec.items.map((item) => {
                     const val = checklist[item.id] || item.okOption;
+                    const note = checklistNotes[item.id]?.trim();
                     return (
-                      <div key={item.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]">
-                        <span className="font-medium text-slate-800">{item.label}</span>
-                        <div className="flex items-center gap-2 shrink-0 font-bold">
-                          <span className="inline-flex items-center">
-                            <CheckMark checked={val === item.okOption} />
-                            {item.okOption}
-                          </span>
-                          <span className={`inline-flex items-center ${val === item.issueOption ? 'text-red-600' : ''}`}>
-                            <CheckMark checked={val === item.issueOption} danger={val === item.issueOption} />
-                            {item.issueOption}
-                          </span>
+                      <div key={item.id} className="px-2.5 py-1.5 space-y-0.5 text-[10.5px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-slate-800">{item.label}</span>
+                          <div className="flex items-center gap-2 shrink-0 font-bold">
+                            <span className="inline-flex items-center">
+                              <CheckMark checked={val === item.okOption} />
+                              {item.okOption}
+                            </span>
+                            <span className={`inline-flex items-center ${val === item.issueOption ? 'text-red-600' : ''}`}>
+                              <CheckMark checked={val === item.issueOption} danger={val === item.issueOption} />
+                              {item.issueOption}
+                            </span>
+                          </div>
                         </div>
+                        {note && (
+                          <div className="text-[10px] font-bold text-red-600 italic pl-1">Not: {note}</div>
+                        )}
                       </div>
                     );
                   })}
@@ -385,9 +422,14 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
                 const rightItem = CHECKLIST_SECTIONS[1].items[idx];
                 const leftVal = checklist[leftItem.id] || leftItem.okOption;
                 const rightVal = rightItem ? checklist[rightItem.id] || rightItem.okOption : '';
+                const leftNote = checklistNotes[leftItem.id]?.trim();
+                const rightNote = rightItem ? checklistNotes[rightItem.id]?.trim() : '';
                 return (
                   <tr key={leftItem.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
-                    <td className="border border-slate-400 px-2 py-1 font-medium">{leftItem.label}</td>
+                    <td className="border border-slate-400 px-2 py-1 font-medium">
+                      <div>{leftItem.label}</div>
+                      {leftNote && <div className="text-[9.5px] font-bold text-red-600 italic">Not: {leftNote}</div>}
+                    </td>
                     <td className="border border-slate-400 px-1.5 py-1 text-center whitespace-nowrap font-bold">
                       <span className="inline-flex items-center mr-1.5">
                         <CheckMark checked={leftVal === leftItem.okOption} />
@@ -398,7 +440,10 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
                         {leftItem.issueOption}
                       </span>
                     </td>
-                    <td className="border border-slate-400 px-2 py-1 font-medium">{rightItem?.label || ''}</td>
+                    <td className="border border-slate-400 px-2 py-1 font-medium">
+                      <div>{rightItem?.label || ''}</div>
+                      {rightNote && <div className="text-[9.5px] font-bold text-red-600 italic">Not: {rightNote}</div>}
+                    </td>
                     <td className="border border-slate-400 px-1.5 py-1 text-center whitespace-nowrap font-bold">
                       {rightItem && (
                         <>
@@ -428,9 +473,14 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
                 const rightItem = CHECKLIST_SECTIONS[3].items[idx];
                 const leftVal = checklist[leftItem.id] || leftItem.okOption;
                 const rightVal = rightItem ? checklist[rightItem.id] || rightItem.okOption : '';
+                const leftNote = checklistNotes[leftItem.id]?.trim();
+                const rightNote = rightItem ? checklistNotes[rightItem.id]?.trim() : '';
                 return (
                   <tr key={leftItem.id} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
-                    <td className="border border-slate-400 px-2 py-1 font-medium">{leftItem.label}</td>
+                    <td className="border border-slate-400 px-2 py-1 font-medium">
+                      <div>{leftItem.label}</div>
+                      {leftNote && <div className="text-[9.5px] font-bold text-red-600 italic">Not: {leftNote}</div>}
+                    </td>
                     <td className="border border-slate-400 px-1.5 py-1 text-center whitespace-nowrap font-bold">
                       <span className="inline-flex items-center mr-1.5">
                         <CheckMark checked={leftVal === leftItem.okOption} />
@@ -441,7 +491,10 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
                         {leftItem.issueOption}
                       </span>
                     </td>
-                    <td className="border border-slate-400 px-2 py-1 font-medium">{rightItem?.label || ''}</td>
+                    <td className="border border-slate-400 px-2 py-1 font-medium">
+                      <div>{rightItem?.label || ''}</div>
+                      {rightNote && <div className="text-[9.5px] font-bold text-red-600 italic">Not: {rightNote}</div>}
+                    </td>
                     <td className="border border-slate-400 px-1.5 py-1 text-center whitespace-nowrap font-bold">
                       {rightItem && (
                         <>
@@ -546,6 +599,22 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
                   </div>
                 </td>
               </tr>
+              {(generalNotesText || equipmentNotesText) && (
+                <tr className="block md:table-row print:table-row">
+                  <td colSpan={2} className="block md:table-cell print:table-cell border border-slate-400 bg-slate-50 px-3 py-1.5 text-[10px] text-slate-900">
+                    {generalNotesText && (
+                      <div>
+                        <span className="font-black">Genel Zimmet / Teslimat Notu:</span> {generalNotesText}
+                      </div>
+                    )}
+                    {equipmentNotesText && (
+                      <div className="mt-0.5">
+                        <span className="font-black">Avadanlık / Yedek Anahtar Notu:</span> {equipmentNotesText}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              )}
               <tr className="block md:table-row print:table-row">
                 <td colSpan={2} className="block md:table-cell print:table-cell border border-slate-400 bg-amber-50/50 px-3 py-2 text-[10px] font-medium text-slate-800 leading-relaxed">
                   {TAAHHUT_TEXT}
@@ -595,6 +664,17 @@ export const ZimmetTutanagiPrintable = ({ assignment, onClose }: Props) => {
 
                     {idx === 2 && (
                       <div className="mt-2.5 pt-2 border-t border-slate-300 space-y-1 bg-slate-50 p-1.5 rounded">
+                        {extraPhotos.length > 0 && (
+                          <div className="pb-1 border-b border-slate-200">
+                            <div className="font-bold text-slate-800 flex items-center justify-between">
+                              <span>Farklı / Ek Açılar:</span>
+                              <span className="text-emerald-700 font-black">({extraPhotos.length}x)</span>
+                            </div>
+                            <div className="text-[9px] text-slate-600 truncate">
+                              {extraPhotos.map((p) => p.label).join(', ')}
+                            </div>
+                          </div>
+                        )}
                         <div className="font-bold text-slate-700">Fotoğraf Arşiv Klasörü / Linki:</div>
                         <div className="font-mono text-[9.5px] font-bold text-slate-900 break-all">
                           {assignment.photoArchiveFolder || `Araclar/${assignment.plate}/Zimmetler/${assignment.formNo || '-'}`}
