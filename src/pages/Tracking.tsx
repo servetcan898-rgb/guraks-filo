@@ -649,8 +649,8 @@ export const Tracking = () => {
   return (
     <div className="flex flex-col gap-2 flex-1 min-h-0">
       {/* Slim Trio-Style Top Workspace Bar */}
-      <div className={`bg-card border border-border rounded-2xl px-1.5 sm:px-2.5 py-1 sm:py-1.5 shadow-sm flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 ${activeTab === 'animation' ? 'flex-wrap' : 'flex-nowrap'}`}>
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+      <div className={`bg-card border border-border rounded-2xl px-1.5 sm:px-2.5 py-1.5 shadow-sm flex justify-between gap-2 shrink-0 ${activeTab === 'animation' ? 'flex-col lg:flex-row lg:items-center' : 'flex-row items-center flex-nowrap'}`}>
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
           <div className="flex items-center gap-0.5 sm:gap-1 p-0.5 bg-accent/60 rounded-xl border border-border shrink-0">
             <button
               onClick={() => setActiveTab('live')}
@@ -694,8 +694,8 @@ export const Tracking = () => {
 
         {/* Animation Controls Inline When Active */}
         {activeTab === 'animation' && (
-          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end w-full lg:w-auto">
-            <div className="flex-1 min-w-[150px] sm:flex-none sm:w-52">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 flex-1 lg:justify-end w-full lg:w-auto">
+            <div className="w-full sm:w-56">
               <Select
                 value={animVehicleId}
                 onChange={(e) => setAnimVehicleId(e.target.value)}
@@ -703,37 +703,39 @@ export const Tracking = () => {
                 className="py-1.5 text-xs"
               />
             </div>
-            <div className="w-32 sm:w-36">
-              <Select
-                value={rangePreset}
-                onChange={(e) => setRangePreset(e.target.value as any)}
-                options={[
-                  { label: 'Son 2 Saat', value: '2h' },
-                  { label: 'Son 6 Saat', value: '6h' },
-                  { label: 'Bugün', value: 'today' },
-                  { label: 'Özel Tarih', value: 'custom' },
-                ]}
-                className="py-1.5 text-xs"
-              />
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="flex-1 sm:w-36">
+                <Select
+                  value={rangePreset}
+                  onChange={(e) => setRangePreset(e.target.value as any)}
+                  options={[
+                    { label: 'Son 2 Saat', value: '2h' },
+                    { label: 'Son 6 Saat', value: '6h' },
+                    { label: 'Bugün', value: 'today' },
+                    { label: 'Özel Tarih', value: 'custom' },
+                  ]}
+                  className="py-1.5 text-xs"
+                />
+              </div>
+              <button
+                onClick={() => loadRoute()}
+                disabled={isLoadingRoute}
+                className="px-3 py-2 sm:py-1.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 hover:opacity-90 shrink-0 whitespace-nowrap"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                {isLoadingRoute ? 'Yükleniyor...' : 'Rotayı Getir'}
+              </button>
             </div>
             {rangePreset === 'custom' && (
-              <>
+              <div className="grid grid-cols-1 sm:flex items-center gap-2 w-full sm:w-auto">
                 <div className="w-full sm:w-44">
                   <Input type="datetime-local" value={sinceInput} onChange={(e) => setSinceInput(e.target.value)} className="py-1 text-xs" />
                 </div>
                 <div className="w-full sm:w-44">
                   <Input type="datetime-local" value={untilInput} onChange={(e) => setUntilInput(e.target.value)} className="py-1 text-xs" />
                 </div>
-              </>
+              </div>
             )}
-            <button
-              onClick={() => loadRoute()}
-              disabled={isLoadingRoute}
-              className="px-3 py-1.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs flex items-center gap-1.5 hover:opacity-90"
-            >
-              <Activity className="w-3.5 h-3.5" />
-              {isLoadingRoute ? 'Yükleniyor...' : 'Rotayı Getir'}
-            </button>
           </div>
         )}
 
@@ -742,7 +744,15 @@ export const Tracking = () => {
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setIsLeftOpen((p) => !p)}
+              onClick={() =>
+                setIsLeftOpen((prev) => {
+                  const next = !prev;
+                  if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+                    setIsRightOpen(false);
+                  }
+                  return next;
+                })
+              }
               className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
                 isLeftOpen ? 'bg-primary/10 text-primary border-primary/25' : 'bg-accent border-border text-foreground/75'
               }`}
@@ -752,7 +762,15 @@ export const Tracking = () => {
             </button>
             <button
               type="button"
-              onClick={() => setIsRightOpen((p) => !p)}
+              onClick={() =>
+                setIsRightOpen((prev) => {
+                  const next = !prev;
+                  if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+                    setIsLeftOpen(false);
+                  }
+                  return next;
+                })
+              }
               className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 whitespace-nowrap transition-colors ${
                 isRightOpen ? 'bg-primary/10 text-primary border-primary/25' : 'bg-accent border-border text-foreground/75'
               }`}
@@ -768,7 +786,7 @@ export const Tracking = () => {
       <div className="flex-1 min-h-0 flex gap-2.5 relative">
         {/* Left Grouped Fleet Tree Panel */}
         {activeTab === 'live' && isLeftOpen && (
-          <aside className="w-56 xl:w-60 shrink-0 bg-card border border-border rounded-2xl shadow-sm flex flex-col overflow-hidden z-[450] absolute lg:static inset-y-0 left-0">
+          <aside className="w-72 max-w-[85vw] lg:w-56 xl:w-60 shrink-0 bg-card border border-border rounded-2xl shadow-xl lg:shadow-sm flex flex-col overflow-hidden z-[450] absolute lg:static inset-y-0 left-0">
             <div className="p-2 border-b border-border flex items-center gap-1.5">
               <div className="relative flex-1">
                 <Search className="w-3.5 h-3.5 text-foreground/40 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -959,7 +977,7 @@ export const Tracking = () => {
             <div ref={mapContainerRef} className="w-full h-full z-0" />
 
             {/* Top-Left Map Controls Stack (+ / - / Fit / Refresh) */}
-            <div className="absolute top-3 left-3 z-[400] flex flex-col bg-card/95 backdrop-blur-md border border-border rounded-xl shadow-lg overflow-hidden">
+            <div className={`absolute top-3 left-3 z-[400] flex-col bg-card/95 backdrop-blur-md border border-border rounded-xl shadow-lg overflow-hidden ${activeTab === 'live' && isLeftOpen ? 'hidden lg:flex' : 'flex'}`}>
               <button
                 type="button"
                 onClick={() => mapRef.current?.zoomIn()}
@@ -1001,7 +1019,7 @@ export const Tracking = () => {
             </div>
 
             {/* Top-Right On-Map Switcher: Harita / Uydu + Tam Ekran */}
-            <div className="absolute top-3 right-3 z-[400] flex items-center gap-1.5">
+            <div className={`absolute top-3 right-3 z-[400] items-center gap-1.5 ${activeTab === 'live' && (isLeftOpen || isRightOpen) ? 'hidden lg:flex' : 'flex'}`}>
               <div className="flex items-center p-1 bg-card/95 backdrop-blur-md rounded-xl border border-border shadow-lg">
                 <button
                   type="button"
@@ -1044,7 +1062,7 @@ export const Tracking = () => {
               <button
                 type="button"
                 onClick={() => setClusterEnabled((prev) => !prev)}
-                className="absolute bottom-3 right-3 z-[400] bg-card/95 backdrop-blur-md border border-border rounded-xl px-2.5 py-1.5 shadow-lg flex items-center gap-2 hover:bg-card transition-all active:scale-95"
+                className={`absolute bottom-3 right-3 z-[400] bg-card/95 backdrop-blur-md border border-border rounded-xl px-2.5 py-1.5 shadow-lg items-center gap-2 hover:bg-card transition-all active:scale-95 ${isLeftOpen || isRightOpen ? 'hidden lg:flex' : 'flex'}`}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="text-primary shrink-0">
                   <circle cx="9" cy="10" r="5" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="2" />
@@ -1181,7 +1199,7 @@ export const Tracking = () => {
 
         {/* Right Docked Live Activity & Alerts Stream */}
         {activeTab === 'live' && isRightOpen && (
-          <aside className="w-56 xl:w-64 shrink-0 bg-card border border-border rounded-2xl shadow-sm flex flex-col overflow-hidden z-[450] absolute lg:static inset-y-0 right-0">
+          <aside className="w-72 max-w-[85vw] lg:w-56 xl:w-64 shrink-0 bg-card border border-border rounded-2xl shadow-xl lg:shadow-sm flex flex-col overflow-hidden z-[450] absolute lg:static inset-y-0 right-0">
             <div className="px-3 py-2.5 border-b border-border bg-accent/20 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />

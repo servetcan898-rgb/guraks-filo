@@ -7,6 +7,7 @@ import { ExportDropdown } from '../components/ui/ExportDropdown';
 import { exportToExcel } from '../utils/exportUtils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../services/api';
+import { comparePlates } from '../utils/vehicleStatus';
 import { useAuthStore } from '../store/authStore';
 
 export const Expenses = () => {
@@ -32,7 +33,7 @@ export const Expenses = () => {
           api.get('/vehicles'),
           api.get('/expenses')
         ]);
-        setActiveVehicles(vehRes.data);
+        setActiveVehicles([...(vehRes.data || [])].sort((a, b) => comparePlates(a.plate, b.plate)));
         setActiveExpenses(expRes.data);
       } catch (error) {
         console.error('Veriler çekilirken hata:', error);
@@ -471,7 +472,7 @@ export const Expenses = () => {
                     <div className="sm:col-span-2">
                       <label className="block text-sm font-bold mb-2 text-foreground/80">Tutar (TL) *</label>
                       <div className="relative">
-                        <span className="absolute left-4 top-1/2 -translate-y-1/2 font-black text-foreground/50">₺</span>
+                        <span className="absolute left-4 top-1/2 -translate-y-1/2 z-10 pointer-events-none font-black text-foreground/65">₺</span>
                         <Input name="amount" type="number" defaultValue={editingExpenseId ? selectedExpense?.amount : ''} placeholder="Örn: 2500" required className="pl-10 text-xl font-bold" />
                       </div>
                     </div>

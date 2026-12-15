@@ -792,11 +792,13 @@ export const Fuel = () => {
       )}
 
       {/* Tabs */}
-      <div className="flex gap-4 sm:gap-6 border-b border-border overflow-x-auto print:hidden">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-5 border-b border-border pb-3 sm:pb-0 print:hidden">
         <button
           onClick={() => setActiveTab('yakit')}
-          className={`pb-3 font-bold text-sm sm:text-base px-2 transition-colors whitespace-nowrap ${
-            activeTab === 'yakit' ? 'border-b-2 border-primary text-primary' : 'text-foreground/50 hover:text-foreground'
+          className={`py-2 px-3 sm:px-2 sm:pt-0 sm:pb-3 rounded-xl sm:rounded-none font-bold text-xs sm:text-base transition-colors text-center ${
+            activeTab === 'yakit'
+              ? 'bg-primary/10 text-primary border border-primary/25 sm:bg-transparent sm:border-0 sm:border-b-2 sm:border-primary'
+              : 'bg-accent/40 sm:bg-transparent text-foreground/65 sm:text-foreground/50 hover:text-foreground'
           }`}
         >
           Yakıt Fişleri ({filteredFuel.length})
@@ -806,29 +808,35 @@ export const Fuel = () => {
           <>
             <button
               onClick={() => setActiveTab('refuel')}
-              className={`pb-3 font-bold text-sm sm:text-base px-2 transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                activeTab === 'refuel' ? 'border-b-2 border-primary text-primary' : 'text-foreground/50 hover:text-foreground'
+              className={`py-2 px-3 sm:px-2 sm:pt-0 sm:pb-3 rounded-xl sm:rounded-none font-bold text-xs sm:text-base transition-colors flex items-center justify-center gap-1.5 ${
+                activeTab === 'refuel'
+                  ? 'bg-primary/10 text-primary border border-primary/25 sm:bg-transparent sm:border-0 sm:border-b-2 sm:border-primary'
+                  : 'bg-accent/40 sm:bg-transparent text-foreground/65 sm:text-foreground/50 hover:text-foreground'
               }`}
             >
-              <Power className="w-4 h-4" />
-              Yakıt Aç / Kapat
+              <Power className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>Yakıt Aç / Kapat</span>
             </button>
             <button
               onClick={() => setActiveTab('invoices')}
-              className={`pb-3 font-bold text-sm sm:text-base px-2 transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                activeTab === 'invoices' ? 'border-b-2 border-primary text-primary' : 'text-foreground/50 hover:text-foreground'
+              className={`py-2 px-3 sm:px-2 sm:pt-0 sm:pb-3 rounded-xl sm:rounded-none font-bold text-xs sm:text-base transition-colors flex items-center justify-center gap-1.5 ${
+                activeTab === 'invoices'
+                  ? 'bg-primary/10 text-primary border border-primary/25 sm:bg-transparent sm:border-0 sm:border-b-2 sm:border-primary'
+                  : 'bg-accent/40 sm:bg-transparent text-foreground/65 sm:text-foreground/50 hover:text-foreground'
               }`}
             >
-              <Receipt className="w-4 h-4" />
-              Fatura Mutabakatı ({filteredInvoices.length})
+              <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>Fatura Mutabakatı ({filteredInvoices.length})</span>
             </button>
           </>
         )}
 
         <button
           onClick={() => setActiveTab('km')}
-          className={`pb-3 font-bold text-sm sm:text-base px-2 transition-colors whitespace-nowrap ${
-            activeTab === 'km' ? 'border-b-2 border-primary text-primary' : 'text-foreground/50 hover:text-foreground'
+          className={`py-2 px-3 sm:px-2 sm:pt-0 sm:pb-3 rounded-xl sm:rounded-none font-bold text-xs sm:text-base transition-colors text-center ${
+            activeTab === 'km'
+              ? 'bg-primary/10 text-primary border border-primary/25 sm:bg-transparent sm:border-0 sm:border-b-2 sm:border-primary'
+              : 'bg-accent/40 sm:bg-transparent text-foreground/65 sm:text-foreground/50 hover:text-foreground'
           }`}
         >
           Aylık KM Kayıtları

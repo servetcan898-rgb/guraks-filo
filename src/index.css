@@ -4,6 +4,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --background: 0 0% 98%;
     --foreground: 240 10% 3.9%;
     --card: 0 0% 100%;
@@ -18,6 +19,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 240 10% 3.9%;
     --foreground: 0 0% 98%;
     --card: 240 10% 6%;
@@ -125,5 +127,25 @@
     padding: 6px 8px !important;
     word-break: break-word !important;
     white-space: normal !important;
+  }
+
+  @page zimmetPortrait {
+    size: A4 portrait;
+    margin: 7mm;
+  }
+
+  #zimmet-printable-sheet {
+    page: zimmetPortrait;
+    max-width: none !important;
+    width: 100% !important;
+    border: none !important;
+    font-size: 9.5px !important;
+  }
+
+  #zimmet-printable-sheet th,
+  #zimmet-printable-sheet td {
+    padding: 3px 6px !important;
+    font-size: 9.5px !important;
+    line-height: 1.25 !important;
   }
 }

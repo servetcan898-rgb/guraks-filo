@@ -12,6 +12,9 @@ const {
 const DEFAULT_RECIPIENTS = 'muhasebe@guraks.com.tr';
 const DEFAULT_SEND_TIME = '23:59';
 const DEFAULT_IGNITION_TIME = '10:00';
+// A scheduled mail may still be sent up to this many minutes after its scheduled
+// time (covers Render sleeping / restarting exactly at the scheduled minute).
+const CATCHUP_WINDOW_MIN = 90;
 
 const MAIL_SETTING_KEYS = [
   'MAIL_REPORT_ENABLED',
@@ -397,22 +400,33 @@ function startMailScheduler(prisma) {
       const cfg = await loadCfg();
       if (!cfg.enabled || !cfg.recipients || !cfg.hasSmtpPass) return;
 
-      const nowTr = toTrParts(new Date());
-      if (options.skipSundays) {
-        const dow = new Date(`${nowTr.isoDate}T12:00:00+03:00`).getUTCDay();
-        if (dow === 0) return;
-      }
-      const [hhStr, mmStr] = nowTr.trTime.split(':');
-      const nowMin = Number(hhStr) * 60 + Number(mmStr);
+      const nowMs = Date.now();
+      const nowTr = toTrParts(new Date(nowMs));
       const targetMin = parseMinutes(cfg.sendTime, fallbackTime);
-      const upperMin = Math.min(1439, targetMin + 15);
+      const hh = String(Math.floor(targetMin / 60)).padStart(2, '0');
+      const mm = String(targetMin % 60).padStart(2, '0');
 
-      if (nowMin < targetMin || nowMin > upperMin) return;
-      if (cfg.lastSentDate === nowTr.isoDate) return;
-      if (Date.now() - state.lastErrorAt < 60 * 1000) return;
+      // Catch-up window: a job scheduled for day D at HH:MM may still fire up to
+      // CATCHUP_WINDOW_MIN minutes later, even after midnight (so a 23:59 job that
+      // was missed because the instance was asleep/restarting still goes out as
+      // the report of day D, not of the new day).
+      let dueIso = null;
+      for (const daysBack of [0, 1]) {
+        const dayIso = toTrParts(new Date(nowMs - daysBack * 86400 * 1000)).isoDate;
+        const scheduledMs = new Date(`${dayIso}T${hh}:${mm}:00+03:00`).getTime();
+        const windowEndMs = scheduledMs + CATCHUP_WINDOW_MIN * 60 * 1000;
+        if (nowMs < scheduledMs || nowMs > windowEndMs) continue;
+        if (options.skipSundays && new Date(`${dayIso}T12:00:00+03:00`).getUTCDay() === 0) continue;
+        if (cfg.lastSentDate === dayIso) continue;
+        dueIso = dayIso;
+        break;
+      }
+      if (!dueIso) return;
+      if (nowMs - state.lastErrorAt < 60 * 1000) return;
 
-      console.log(`[${label}] ${nowTr.trDate} ${nowTr.trTime} (TR) -> Gönderiliyor: ${cfg.recipients}`);
-      const res = await execJob(nowTr, cfg);
+      const dueTr = toTrParts(new Date(`${dueIso}T12:00:00+03:00`));
+      console.log(`[${label}] ${nowTr.trDate} ${nowTr.trTime} (TR) -> ${dueTr.trDate} raporu gönderiliyor: ${cfg.recipients}`);
+      const res = await execJob({ ...nowTr, isoDate: dueIso, trDate: dueTr.trDate }, cfg);
       console.log(`[${label}] Başarılı (${res.trDate}): ${res.to} | MsgId: ${res.messageId}`);
     } catch (err) {
       state.lastErrorAt = Date.now();

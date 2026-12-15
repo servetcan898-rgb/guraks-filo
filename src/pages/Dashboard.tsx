@@ -34,6 +34,7 @@ import { exportToExcel, exportArchiveZip } from '../utils/exportUtils';
 import { motion } from 'framer-motion';
 import { api } from '../services/api';
 import { computeFleetAlarms } from '../utils/alerts';
+import { isPassiveVehicle } from '../utils/vehicleStatus';
 import { useAuthStore } from '../store/authStore';
 
 const CITY_MAP: Record<string, string> = {
@@ -288,37 +289,41 @@ export const Dashboard = () => {
       .slice(0, 5);
   }, [filteredExpenses]);
 
-  const totalVehicles = activeVehicles.length;
-  const zimmetli = activeVehicles.filter((v) => v.status === 'Zimmetli').length;
-  const ozmalCount = activeVehicles.filter((v) => v.ownership === 'Özmal (Güraks)' || !v.ownership).length;
-  const kiralikCount = activeVehicles.filter((v) => v.ownership === 'Kiralık (Dış Firma)').length;
+  const operationalVehicles = useMemo(
+    () => activeVehicles.filter((v) => !isPassiveVehicle(v)),
+    [activeVehicles]
+  );
+  const totalVehicles = operationalVehicles.length;
+  const zimmetli = operationalVehicles.filter((v) => v.status === 'Zimmetli').length;
+  const ozmalCount = operationalVehicles.filter((v) => !(v.ownership || '').startsWith('Kiralık')).length;
+  const kiralikCount = operationalVehicles.filter((v) => (v.ownership || '').startsWith('Kiralık')).length;
 
   const sortedCities = useMemo(() => {
-    const counts = activeVehicles.reduce((acc, v) => {
+    const counts = operationalVehicles.reduce((acc, v) => {
       const city = CITY_MAP[v.city] || v.city || 'Diğer';
       acc[city] = (acc[city] || 0) + 1;
       return acc;
     }, {} as Record<string, number>);
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  }, [activeVehicles]);
+  }, [operationalVehicles]);
 
   const sortedManagers = useMemo(() => {
-    const counts = activeVehicles.reduce((acc, v) => {
+    const counts = operationalVehicles.reduce((acc, v) => {
       const manager = (v.manager || '').trim();
       if (!manager) return acc;
       acc[manager] = (acc[manager] || 0) + 1;
       return acc;
     }, {} as Record<string, number>);
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  }, [activeVehicles]);
+  }, [operationalVehicles]);
 
-  const missingDocsCount = activeVehicles.filter((v) => !v.insuranceDate || !v.inspectionDate).length;
+  const missingDocsCount = operationalVehicles.filter((v) => !v.insuranceDate || (!v.kaskoDocUrl && !v.kaskoDate) || !v.inspectionDate).length;
   const completeDocsCount = totalVehicles - missingDocsCount;
   const upcomingAlarms = useMemo(
     () => computeFleetAlarms(activeVehicles, activeApprovals),
     [activeVehicles, activeApprovals]
   );
-  const winterTireCount = activeVehicles.filter((v) => v.tireType === 'Kışlık').length;
+  const winterTireCount = operationalVehicles.filter((v) => v.tireType === 'Kışlık').length;
 
   const filteredApprovals = useMemo(
     () => activeApprovals.filter((a) => matchesPeriod(a.date, quickPreset, selectedDay, selectedMonth, selectedYear)),
@@ -590,7 +595,7 @@ export const Dashboard = () => {
                     [
                       ['Toplam Araç', totalVehicles],
                       ['Zimmetli', zimmetli],
-                      ['Özmal (Güraks)', ozmalCount],
+                      ['Özmal (Güraks / İdanet)', ozmalCount],
                       ['Kiralık', kiralikCount],
                     ]
                   )
@@ -1188,22 +1193,22 @@ export const Dashboard = () => {
                 {topCostVehicles.map((item, idx) => (
                   <div
                     key={item.plate}
-                    className="p-3 rounded-2xl bg-accent/25 border border-border/70 flex flex-wrap items-center justify-between gap-2"
+                    className="p-3 rounded-2xl bg-accent/25 border border-border/70 flex items-center justify-between gap-2.5"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <span className="w-6 h-6 rounded-full bg-red-500/15 text-red-500 text-xs font-black flex items-center justify-center shrink-0">
                         {idx + 1}
                       </span>
-                      <div className="min-w-0">
-                        <p className="font-black text-sm">{item.plate}</p>
-                        <p className="text-[11px] font-semibold text-foreground/60 tabular-nums">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-black text-sm truncate">{item.plate}</p>
+                        <p className="text-[11px] font-semibold text-foreground/60 tabular-nums truncate">
                           {item.liters.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} LT • Yakıt: ₺
                           {item.fuelNet.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} • Diğer: ₺
                           {item.other.toLocaleString('tr-TR', { maximumFractionDigits: 0 })}
                         </p>
                       </div>
                     </div>
-                    <span className="font-black text-base text-red-500 tabular-nums shrink-0">
+                    <span className="font-black text-sm sm:text-base text-red-500 tabular-nums shrink-0 text-right">
                       ₺{item.total.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}
                     </span>
                   </div>
@@ -1427,7 +1432,7 @@ export const Dashboard = () => {
               'card-alarms'
             )}`}
           >
-            <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
               <button
                 type="button"
                 onClick={() => navigate('/documents')}
@@ -1437,11 +1442,11 @@ export const Dashboard = () => {
                   <CalendarClock className="w-5 h-5" />
                 </div>
                 <h3 className="text-base sm:text-lg font-bold group-hover:text-primary transition-colors flex items-center gap-1.5 min-w-0">
-                  <span className="truncate">Belge &amp; Yaklaşan Alarmlar</span>
+                  <span>Belge &amp; Yaklaşan Alarmlar</span>
                   <ArrowUpRight className="w-4 h-4 opacity-50 shrink-0 print:hidden" />
                 </h3>
               </button>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
                 <span className="text-[10px] font-extrabold bg-orange-500/15 text-orange-500 px-2 py-1 rounded-md whitespace-nowrap">
                   {upcomingAlarms.length} Alarm
                 </span>

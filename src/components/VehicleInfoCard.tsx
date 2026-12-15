@@ -35,6 +35,7 @@ interface DaySummary {
     nextMaintenanceKm?: number | null;
     inspectionDate?: string | null;
     insuranceDate?: string | null;
+    kaskoDate?: string | null;
     driverName?: string | null;
     group?: string;
   };
@@ -357,13 +358,15 @@ export const VehicleInfoCard = ({ vehicle, groups, canEditGroup = true, onClose,
               </span>
             ) : null}
           </div>
-          {(v?.inspectionDate || v?.insuranceDate) && (
+          {(v?.inspectionDate || v?.insuranceDate || v?.kaskoDate) && (
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-3.5 h-3.5 text-foreground/60 shrink-0" />
               <span className="truncate text-foreground/70">
-                {v?.inspectionDate ? `Muayene: ${new Date(v.inspectionDate).toLocaleDateString('tr-TR')}` : ''}
-                {v?.inspectionDate && v?.insuranceDate ? ' • ' : ''}
-                {v?.insuranceDate ? `Sigorta: ${new Date(v.insuranceDate).toLocaleDateString('tr-TR')}` : ''}
+                {[
+                  v?.inspectionDate ? `Muayene: ${new Date(v.inspectionDate).toLocaleDateString('tr-TR')}` : '',
+                  v?.insuranceDate ? `Sigorta: ${new Date(v.insuranceDate).toLocaleDateString('tr-TR')}` : '',
+                  v?.kaskoDate ? `Kasko: ${new Date(v.kaskoDate).toLocaleDateString('tr-TR')}` : '',
+                ].filter(Boolean).join(' • ')}
               </span>
             </div>
           )}

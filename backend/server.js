@@ -55,6 +55,7 @@ const {
   runDailyIgnitionReportJob,
   startMailScheduler,
 } = require('./services/mailScheduler');
+const { extractDriverLicenseInfo } = require('./services/licenseOcr');
 require('dotenv').config();
 
 const prisma = new PrismaClient();
@@ -65,27 +66,67 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' })); // Allow large b64 or JSON payloads if needed
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
+const TR_CHAR_MAP = {
+  ğ: 'g', Ğ: 'G', ü: 'u', Ü: 'U', ş: 's', Ş: 'S',
+  ı: 'i', İ: 'I', ö: 'o', Ö: 'O', ç: 'c', Ç: 'C',
+};
+
+const sanitizeNameToken = (raw) =>
+  String(raw || '')
+    .replace(/[ğĞüÜşŞıİöÖçÇ]/g, (ch) => TR_CHAR_MAP[ch] || ch)
+    .replace(/[^a-zA-Z0-9-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+const getTurkeyDateStamp = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+
+const sanitizeUploadFolder = (raw) =>
+  String(raw || 'Genel')
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter((seg) => seg && seg !== '.' && seg !== '..')
+    .join('/') || 'Genel';
+
 // Multer storage setup for hierarchical folders
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    // Expected to pass folder path in req.body.folderPath (e.g. 'Araclar/34ABC123/Evraklar')
-    const folderPath = req.body.folderPath || 'Genel';
+    const folderPath = sanitizeUploadFolder(req.query.folderPath || req.body.folderPath);
     const uploadPath = path.join(__dirname, 'uploads', folderPath);
-    
-    // Create folder if it doesn't exist
+
     if (!fs.existsSync(uploadPath)) {
       fs.mkdirSync(uploadPath, { recursive: true });
     }
-    
+
     cb(null, uploadPath);
   },
   filename: (req, file, cb) => {
-    // Keep original name but prepend timestamp for uniqueness
-    cb(null, Date.now() + '-' + file.originalname);
+    const folderPath = sanitizeUploadFolder(req.query.folderPath || req.body.folderPath);
+    const uploadPath = path.join(__dirname, 'uploads', folderPath);
+    const ext = (path.extname(file.originalname || '') || '').toLowerCase() || '.bin';
+    const dateStamp = getTurkeyDateStamp();
+    const plateToken = sanitizeNameToken(req.query.plate || req.body.plate);
+    const docToken = sanitizeNameToken(req.query.docName || req.body.docName);
+
+    let stem;
+    if (plateToken || docToken) {
+      stem = [plateToken, docToken, dateStamp].filter(Boolean).join('_');
+    } else {
+      const origBase = sanitizeNameToken(path.basename(file.originalname || 'dosya', ext)) || 'dosya';
+      stem = `${origBase}_${dateStamp}`;
+    }
+
+    let candidate = `${stem}${ext}`;
+    let counter = 2;
+    while (fs.existsSync(path.join(uploadPath, candidate))) {
+      candidate = `${stem}_${counter}${ext}`;
+      counter += 1;
+    }
+    cb(null, candidate);
   }
 });
 
 const upload = multer({ storage: storage });
+const replaceUpload = multer({ storage: multer.memoryStorage() });
 
 // Basic test route
 app.get('/api/health', (req, res) => {
@@ -251,10 +292,33 @@ app.post('/api/upload', upload.single('file'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No file uploaded' });
   }
-  
-  const fileUrl = `/uploads/${req.body.folderPath || 'Genel'}/${req.file.filename}`;
+  const folderPath = sanitizeUploadFolder(req.query.folderPath || req.body.folderPath);
+  const fileUrl = `/uploads/${folderPath}/${req.file.filename}`;
   res.json({ message: 'File uploaded successfully', url: fileUrl, path: req.file.path });
 });
+
+// Overwrite an existing uploaded image/file in place (used after rotating images)
+app.post('/api/upload/replace', requireAdmin, replaceUpload.single('file'), (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: 'Dosya yüklenmedi.' });
+  }
+  const rawTarget = String(req.query.targetUrl || req.body.targetUrl || '').split('?')[0].trim();
+  if (!rawTarget.startsWith('/uploads/')) {
+    return res.status(400).json({ error: 'Geçersiz dosya yolu.' });
+  }
+  const uploadsRoot = path.resolve(__dirname, 'uploads');
+  const relPath = decodeURIComponent(rawTarget.slice('/uploads/'.length)).replace(/\\/g, '/');
+  const resolvedTarget = path.resolve(uploadsRoot, relPath);
+  if (!resolvedTarget.startsWith(uploadsRoot + path.sep) || !fs.existsSync(resolvedTarget)) {
+    return res.status(404).json({ error: 'Güncellenecek dosya bulunamadı.' });
+  }
+  fs.writeFileSync(resolvedTarget, req.file.buffer);
+  res.json({ success: true, url: rawTarget });
+});
+
+const PASSIVE_VEHICLE_STATUSES = new Set(['Satıldı', 'İade Edildi', 'Pert']);
+const comparePlates = (a, b) =>
+  String(a || '').localeCompare(String(b || ''), 'tr-TR', { sensitivity: 'base' });
 
 // --- VEHICLES API ---
 app.get('/api/vehicles', async (req, res) => {
@@ -262,8 +326,9 @@ app.get('/api/vehicles', async (req, res) => {
     const scope = await getAllowedScope(prisma, req.user);
     const vehicles = await prisma.vehicle.findMany({
       where: scope ? { id: { in: Array.from(scope.idSet) } } : undefined,
-      orderBy: { createdAt: 'desc' }
+      orderBy: { plate: 'asc' }
     });
+    vehicles.sort((a, b) => comparePlates(a.plate, b.plate));
     res.json(vehicles);
   } catch (error) {
     res.status(500).json({ error: 'Veriler alınamadı' });
@@ -304,11 +369,70 @@ app.delete('/api/vehicles/:id', requireAdmin, async (req, res) => {
 });
 
 // --- ASSIGNMENTS API ---
+async function generateNextFormNo() {
+  const year = new Date().getFullYear();
+  const prefix = `ZMT-${year}-`;
+  const existing = await prisma.assignment.findMany({
+    where: { formNo: { startsWith: prefix } },
+    select: { formNo: true }
+  });
+  let maxSeq = existing.length;
+  for (const row of existing) {
+    const tail = Number(String(row.formNo || '').replace(prefix, ''));
+    if (Number.isFinite(tail) && tail > maxSeq) maxSeq = tail;
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
+}
+
+function mapSeasonToVehicleTireType(season) {
+  if (season === 'Yaz') return 'Yaz Lastiği';
+  if (season === 'Kış') return 'Kış Lastiği';
+  if (season === '4M') return '4 Mevsim';
+  return undefined;
+}
+
+app.get('/api/assignments/next-form-no', async (req, res) => {
+  try {
+    const formNo = await generateNextFormNo();
+    res.json({ formNo });
+  } catch (error) {
+    res.status(500).json({ error: 'Form numarası üretilemedi', details: error.message });
+  }
+});
+
+app.post('/api/assignments/parse-license', requireAdmin, upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Ehliyet fotoğrafı yüklenmedi.' });
+    }
+    const folderPath = sanitizeUploadFolder(req.query.folderPath || req.body.folderPath);
+    const urlPath = folderPath ? `/uploads/${folderPath}/${req.file.filename}` : `/uploads/${req.file.filename}`;
+    const ocr = await extractDriverLicenseInfo(req.file.path);
+    res.json({
+      success: true,
+      url: urlPath,
+      filename: req.file.filename,
+      ocr
+    });
+  } catch (error) {
+    res.status(500).json({ error: 'Ehliyet okuma sırasında hata oluştu.', details: error.message });
+  }
+});
+
 app.get('/api/assignments', async (req, res) => {
   try {
     const scope = await getAllowedScope(prisma, req.user);
+    const requestedVehicleId = req.query.vehicleId ? String(req.query.vehicleId) : null;
+    if (requestedVehicleId && scope && !scope.idSet.has(requestedVehicleId)) {
+      return res.json([]);
+    }
+    const whereClause = requestedVehicleId
+      ? { vehicleId: requestedVehicleId }
+      : scope
+        ? { vehicleId: { in: Array.from(scope.idSet) } }
+        : undefined;
     const assignments = await prisma.assignment.findMany({
-      where: scope ? { vehicleId: { in: Array.from(scope.idSet) } } : undefined,
+      where: whereClause,
       include: { vehicle: true },
       orderBy: { createdAt: 'desc' }
     });
@@ -320,14 +444,44 @@ app.get('/api/assignments', async (req, res) => {
 
 app.post('/api/assignments', requireAdmin, async (req, res) => {
   try {
+    const { vehiclePhotoUrls, ...rawData } = req.body;
+    const assignmentData = { ...rawData };
+    if (!assignmentData.formNo) {
+      assignmentData.formNo = await generateNextFormNo();
+    }
+    if (assignmentData.delivererSignature && !assignmentData.delivererSignedAt) {
+      assignmentData.delivererSignedAt = new Date();
+    }
+    if (assignmentData.receiverSignature && !assignmentData.receiverSignedAt) {
+      assignmentData.receiverSignedAt = new Date();
+    }
+    if (assignmentData.vehicleId) {
+      const targetVehicle = await prisma.vehicle.findUnique({ where: { id: assignmentData.vehicleId } });
+      if (targetVehicle && PASSIVE_VEHICLE_STATUSES.has(targetVehicle.status)) {
+        return res.status(400).json({
+          error: `${targetVehicle.status} durumundaki araç için zimmet kaydı oluşturulamaz.`,
+        });
+      }
+    }
     const newAssignment = await prisma.assignment.create({
-      data: req.body,
+      data: assignmentData,
       include: { vehicle: true }
     });
-    if (req.body.vehicleId) {
+    if (assignmentData.vehicleId) {
+      const normalizedPhotoUrls = Array.isArray(vehiclePhotoUrls)
+        ? vehiclePhotoUrls.filter((u) => typeof u === 'string' && u.length > 0)
+        : [];
+      const mappedTire = mapSeasonToVehicleTireType(assignmentData.tireSeason);
+      const isReturnOp = assignmentData.operationType === 'İade' || assignmentData.status === 'İade Edildi';
       await prisma.vehicle.update({
-        where: { id: req.body.vehicleId },
-        data: { status: 'Zimmetli', assignedPersonnel: req.body.personnel || null }
+        where: { id: assignmentData.vehicleId },
+        data: {
+          status: isReturnOp ? 'Boşta' : 'Zimmetli',
+          assignedPersonnel: isReturnOp ? null : (assignmentData.personnel || null),
+          ...(assignmentData.startKm ? { currentKm: Number(assignmentData.startKm) } : {}),
+          ...(mappedTire ? { tireType: mappedTire } : {}),
+          ...(normalizedPhotoUrls.length > 0 ? { photoUrls: JSON.stringify(normalizedPhotoUrls) } : {})
+        }
       });
     }
     res.json(newAssignment);
@@ -338,20 +492,42 @@ app.post('/api/assignments', requireAdmin, async (req, res) => {
 
 app.patch('/api/assignments/:id', requireAdmin, async (req, res) => {
   try {
+    const { vehiclePhotoUrls, ...rawUpdate } = req.body;
+    const assignmentUpdateData = { ...rawUpdate };
+    if (assignmentUpdateData.delivererSignature && !assignmentUpdateData.delivererSignedAt) {
+      assignmentUpdateData.delivererSignedAt = new Date();
+    }
+    if (assignmentUpdateData.receiverSignature && !assignmentUpdateData.receiverSignedAt) {
+      assignmentUpdateData.receiverSignedAt = new Date();
+    }
     const updated = await prisma.assignment.update({
       where: { id: req.params.id },
-      data: req.body,
+      data: assignmentUpdateData,
       include: { vehicle: true }
     });
-    if (req.body.status === 'İade Edildi' && updated.vehicleId) {
-      await prisma.vehicle.update({
-        where: { id: updated.vehicleId },
-        data: {
-          status: 'Boşta',
-          assignedPersonnel: null,
-          ...(req.body.endKm ? { currentKm: Number(req.body.endKm) } : {})
+    if (updated.vehicleId) {
+      const normalizedPhotoUrls = Array.isArray(vehiclePhotoUrls)
+        ? vehiclePhotoUrls.filter((u) => typeof u === 'string' && u.length > 0)
+        : [];
+      const vehiclePatch = {};
+      if (assignmentUpdateData.status === 'İade Edildi') {
+        vehiclePatch.status = 'Boşta';
+        vehiclePatch.assignedPersonnel = null;
+        if (assignmentUpdateData.endKm) {
+          vehiclePatch.currentKm = Number(assignmentUpdateData.endKm);
         }
-      });
+      }
+      const mappedTire = mapSeasonToVehicleTireType(assignmentUpdateData.tireSeason);
+      if (mappedTire) vehiclePatch.tireType = mappedTire;
+      if (normalizedPhotoUrls.length > 0) {
+        vehiclePatch.photoUrls = JSON.stringify(normalizedPhotoUrls);
+      }
+      if (Object.keys(vehiclePatch).length > 0) {
+        await prisma.vehicle.update({
+          where: { id: updated.vehicleId },
+          data: vehiclePatch
+        });
+      }
     }
     res.json(updated);
   } catch (error) {
@@ -440,6 +616,14 @@ app.post('/api/approvals', async (req, res) => {
         return res.status(403).json({ error: 'Sadece yetkili olduğunuz araçlar için talep oluşturabilirsiniz.' });
       }
       payload.status = 'Onay Bekliyor';
+    }
+    if (payload.plate) {
+      const targetVehicle = await prisma.vehicle.findUnique({ where: { plate: payload.plate } });
+      if (targetVehicle && PASSIVE_VEHICLE_STATUSES.has(targetVehicle.status)) {
+        return res.status(400).json({
+          error: `${targetVehicle.status} durumundaki araç için belge veya proforma talebi oluşturulamaz.`,
+        });
+      }
     }
     const created = await prisma.approval.create({ data: payload });
     res.json(created);
@@ -1139,16 +1323,21 @@ app.get('/api/export/archive', async (req, res) => {
       {
         name: 'Raporlar/03_Zimmetler.csv',
         data: makeCsv(
-          ['Plaka', 'Teslim Alan', 'Teslim Eden', 'Veriliş Tarihi', 'Veriliş KM', 'İade Tarihi', 'İade KM', 'Yakıt Seviyesi', 'Durum'],
+          ['Form No', 'İşlem', 'Plaka', 'Teslim Alan', 'Teslim Eden', 'Ehliyet Sınıfı', 'Ehliyet Geçerlilik', 'Veriliş Tarihi', 'Veriliş KM', 'İade Tarihi', 'İade KM', 'Yakıt Seviyesi', 'Çekilen Fotoğraf', 'Durum'],
           assignments.map((a) => [
+            a.formNo || '-',
+            a.operationType || 'Teslim',
             a.vehicle?.plate || '-',
             a.personnel,
             a.deliverer,
+            a.driverLicenseClass || '-',
+            a.driverLicenseExpiry || '-',
             fmtDate(a.startDate),
             a.startKm,
             fmtDate(a.endDate),
             a.endKm ?? '-',
             a.fuelLevel,
+            a.totalPhotoCount || 0,
             a.status,
           ])
         ),
@@ -1199,10 +1388,31 @@ app.get('/api/export/archive', async (req, res) => {
     const uploadsRoot = path.join(__dirname, 'uploads');
     const allowedUrls = new Set();
     if (scope) {
-      assignments.forEach((a) => {
-        [a.damageImage, a.interiorDamageImage, a.delivererSignature, a.receiverSignature].forEach((u) => {
+      vehicles.forEach((v) => {
+        [v.registrationDocUrl, v.insuranceDocUrl, v.kaskoDocUrl, v.inspectionDocUrl].forEach((u) => {
           if (u) allowedUrls.add(String(u));
         });
+        try {
+          const arr = JSON.parse(v.photoUrls || '[]');
+          if (Array.isArray(arr)) arr.forEach((u) => u && allowedUrls.add(String(u)));
+        } catch {
+          // ignore
+        }
+      });
+      assignments.forEach((a) => {
+        [a.damageImage, a.interiorDamageImage, a.driverLicenseUrl, a.delivererSignature, a.receiverSignature].forEach((u) => {
+          if (u) allowedUrls.add(String(u));
+        });
+        try {
+          const pMap = JSON.parse(a.photoChecklistData || '{}');
+          Object.values(pMap).forEach((items) => {
+            if (Array.isArray(items)) {
+              items.forEach((item) => item?.url && allowedUrls.add(String(item.url)));
+            }
+          });
+        } catch {
+          // ignore
+        }
       });
       expenses.forEach((e) => {
         if (e.invoiceUrl) allowedUrls.add(String(e.invoiceUrl));

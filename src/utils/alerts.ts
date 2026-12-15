@@ -1,3 +1,5 @@
+import { isPassiveVehicle } from './vehicleStatus';
+
 export interface FleetAlarm {
   id: string;
   plate: string;
@@ -20,7 +22,9 @@ export function computeFleetAlarms(vehicles: any[], approvals: any[] = []): Flee
     return Math.ceil((d.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
   };
 
-  vehicles.forEach((v) => {
+  const passivePlates = new Set(vehicles.filter((v) => isPassiveVehicle(v)).map((v) => v.plate));
+
+  vehicles.filter((v) => !isPassiveVehicle(v)).forEach((v) => {
     const inspDays = daysUntil(v.inspectionDate);
     if (inspDays === null) {
       alarms.push({
@@ -49,8 +53,8 @@ export function computeFleetAlarms(vehicles: any[], approvals: any[] = []): Flee
         plate: v.plate,
         category: 'Eksik Evrak',
         severity: 'warning',
-        title: `${v.plate} - Sigorta / Poliçe Eksik`,
-        detail: `${v.brand} için poliçe bitiş tarihi girilmemiş.`,
+        title: `${v.plate} - Trafik Sigortası Eksik`,
+        detail: `${v.brand} için trafik sigortası bitiş tarihi girilmemiş.`,
       });
     } else if (insDays <= 30) {
       alarms.push({
@@ -58,8 +62,29 @@ export function computeFleetAlarms(vehicles: any[], approvals: any[] = []): Flee
         plate: v.plate,
         category: 'Sigorta',
         severity: insDays <= 7 ? 'critical' : 'warning',
-        title: `${v.plate} - Poliçe ${insDays <= 0 ? 'Süresi Doldu' : `${insDays} Gün Kaldı`}`,
+        title: `${v.plate} - Trafik Sigortası ${insDays <= 0 ? 'Süresi Doldu' : `${insDays} Gün Kaldı`}`,
         detail: `Bitiş tarihi: ${new Date(v.insuranceDate).toLocaleDateString('tr-TR')}`,
+      });
+    }
+
+    const kaskoDays = daysUntil(v.kaskoDate);
+    if (!v.kaskoDocUrl && kaskoDays === null) {
+      alarms.push({
+        id: `kasko-miss-${v.id}`,
+        plate: v.plate,
+        category: 'Eksik Evrak',
+        severity: 'warning',
+        title: `${v.plate} - Kasko Poliçesi Eksik`,
+        detail: `${v.brand} için kasko poliçesi belgesi yüklenmemiş.`,
+      });
+    } else if (kaskoDays !== null && kaskoDays <= 30) {
+      alarms.push({
+        id: `kasko-soon-${v.id}`,
+        plate: v.plate,
+        category: 'Sigorta',
+        severity: kaskoDays <= 7 ? 'critical' : 'warning',
+        title: `${v.plate} - Kasko ${kaskoDays <= 0 ? 'Süresi Doldu' : `${kaskoDays} Gün Kaldı`}`,
+        detail: `Bitiş tarihi: ${new Date(v.kaskoDate).toLocaleDateString('tr-TR')}`,
       });
     }
 
@@ -79,7 +104,7 @@ export function computeFleetAlarms(vehicles: any[], approvals: any[] = []): Flee
   });
 
   approvals
-    .filter((a) => a.status === 'Onay Bekliyor')
+    .filter((a) => a.status === 'Onay Bekliyor' && !passivePlates.has(a.plate))
     .forEach((a) => {
       alarms.push({
         id: `app-${a.id}`,

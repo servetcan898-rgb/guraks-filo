@@ -5,8 +5,10 @@ import { Select } from '../components/ui/Select';
 import { Input } from '../components/ui/Input';
 import { ExportDropdown } from '../components/ui/ExportDropdown';
 import { exportToExcel } from '../utils/exportUtils';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { computeFleetAlarms } from '../utils/alerts';
+import { comparePlates, isPassiveVehicle } from '../utils/vehicleStatus';
 import { useAuthStore } from '../store/authStore';
 
 type ApprovalStatus = 'Onay Bekliyor' | 'Onaylandı' | 'Reddedildi' | 'Masrafa İşlendi';
@@ -25,6 +27,7 @@ interface ApprovalRequest {
 export const Documents = () => {
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'admin';
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'genel' | 'onay'>('onay');
   const [isAddModalOpen, setAddModalOpen] = useState(false);
   const [activeVehicles, setActiveVehicles] = useState<any[]>([]);
@@ -37,7 +40,7 @@ export const Documents = () => {
           api.get('/vehicles'),
           api.get('/approvals'),
         ]);
-        setActiveVehicles(vehRes.data || []);
+        setActiveVehicles([...(vehRes.data || [])].sort((a, b) => comparePlates(a.plate, b.plate)));
         setApprovals(appRes.data || []);
       } catch (err) {
         console.error('Belge ve onay verileri alınamadı:', err);
@@ -109,20 +112,30 @@ export const Documents = () => {
 
   const handleExportExcel = () => {
     if (activeTab === 'genel') {
-      const headers = ['Plaka', 'Marka / Model', 'Sigorta / Kasko Bitiş', 'Muayene Bitiş', 'Belge Durumu'];
+      const headers = ['Plaka', 'Marka / Model', 'Durum', 'Trafik Sigortası Bitiş', 'Kasko Bitiş', 'Muayene Bitiş', 'Belge Durumu'];
       const data = activeVehicles.map(v => {
-        const missing =
-          !v.insuranceDate && !v.inspectionDate
-            ? 'Poliçe ve Muayene Eksik'
-            : !v.insuranceDate
-              ? 'Sigorta / Kasko Eksik'
-              : !v.inspectionDate
-                ? 'Muayene Eksik'
-                : 'Tam';
+        if (isPassiveVehicle(v)) {
+          return [
+            v.plate,
+            v.brand || '-',
+            v.status || '-',
+            v.insuranceDate ? new Date(v.insuranceDate).toLocaleDateString('tr-TR') : '-',
+            v.kaskoDate ? new Date(v.kaskoDate).toLocaleDateString('tr-TR') : (v.kaskoDocUrl ? 'Yüklü' : '-'),
+            v.inspectionDate ? new Date(v.inspectionDate).toLocaleDateString('tr-TR') : '-',
+            `Pasif (${v.status})`,
+          ];
+        }
+        const missingList: string[] = [];
+        if (!v.insuranceDate && !v.insuranceDocUrl) missingList.push('Trafik Sigortası');
+        if (!v.kaskoDocUrl && !v.kaskoDate) missingList.push('Kasko');
+        if (!v.inspectionDate && !v.inspectionDocUrl) missingList.push('Muayene');
+        const missing = missingList.length === 0 ? 'Tam' : `${missingList.join(', ')} Eksik`;
         return [
           v.plate,
           v.brand || '-',
+          v.status || '-',
           v.insuranceDate ? new Date(v.insuranceDate).toLocaleDateString('tr-TR') : '-',
+          v.kaskoDate ? new Date(v.kaskoDate).toLocaleDateString('tr-TR') : (v.kaskoDocUrl ? 'Yüklü' : 'Eksik'),
           v.inspectionDate ? new Date(v.inspectionDate).toLocaleDateString('tr-TR') : '-',
           missing,
         ];
@@ -322,26 +335,36 @@ export const Documents = () => {
               <h2 className="text-lg sm:text-xl font-bold">Eksik Belge Uyarısı Olan Araçlar</h2>
             </div>
             <div className="space-y-3">
-              {activeVehicles.filter(v => !v.insuranceDate || !v.inspectionDate).map(v => (
+              {activeVehicles.filter(v => !isPassiveVehicle(v) && (!v.insuranceDate || (!v.kaskoDocUrl && !v.kaskoDate) || !v.inspectionDate)).map(v => {
+                const missingParts: string[] = [];
+                if (!v.insuranceDate && !v.insuranceDocUrl) missingParts.push('Trafik Sigortası');
+                if (!v.kaskoDocUrl && !v.kaskoDate) missingParts.push('Kasko Poliçesi');
+                if (!v.inspectionDate && !v.inspectionDocUrl) missingParts.push('Muayene');
+                return (
                 <div key={v.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-orange-500/5 border border-orange-500/20 rounded-2xl">
                   <div className="flex items-center gap-3 sm:gap-4">
                     <div className="w-10 h-10 bg-background rounded-xl border border-border flex items-center justify-center font-bold text-sm shrink-0">
-                      {v.plate.split(' ')[0] || v.plate.substring(0,2)}
+                      {v.plate.replace(/^0/, '').slice(0, 2)}
                     </div>
                     <div>
                       <p className="font-bold">{v.plate}</p>
                       <p className="text-xs font-bold text-orange-600/70">
-                        {!v.insuranceDate && !v.inspectionDate ? 'Poliçe ve Muayene bilgisi eksik!' : !v.insuranceDate ? 'Sigorta / Kasko poliçe bilgisi eksik!' : 'Araç muayene bilgisi eksik!'}
+                        {missingParts.length > 0 ? `${missingParts.join(', ')} eksik!` : 'Eksik belge var!'}
                       </p>
                     </div>
                   </div>
-                  <button className="w-full sm:w-auto px-4 py-2 bg-background border border-border rounded-xl font-bold text-sm hover:bg-accent transition-colors print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/vehicles')}
+                    className="w-full sm:w-auto px-4 py-2 bg-background border border-border rounded-xl font-bold text-sm hover:bg-accent transition-colors print:hidden"
+                  >
                     Dosya Yükle
                   </button>
                 </div>
-              ))}
-              {activeVehicles.filter(v => !v.insuranceDate || !v.inspectionDate).length === 0 && (
-                <p className="text-sm font-bold text-green-600">Tüm araçların belge girişleri tamamlanmış.</p>
+                );
+              })}
+              {activeVehicles.filter(v => !isPassiveVehicle(v) && (!v.insuranceDate || (!v.kaskoDocUrl && !v.kaskoDate) || !v.inspectionDate)).length === 0 && (
+                <p className="text-sm font-bold text-green-600">Tüm aktif araçların belge girişleri tamamlanmış.</p>
               )}
             </div>
           </div>
@@ -377,7 +400,7 @@ export const Documents = () => {
                       <label className="block text-sm font-bold mb-2 text-foreground/80">İlgili Araç *</label>
                       <Select 
                         name="plate"
-                        options={activeVehicles.map(v => ({ label: `${v.plate} (${v.brand})`, value: v.plate }))} 
+                        options={activeVehicles.filter(v => !isPassiveVehicle(v)).map(v => ({ label: `${v.plate} (${v.brand})`, value: v.plate }))} 
                       />
                     </div>
                     <div>
@@ -394,7 +417,7 @@ export const Documents = () => {
                     <div>
                       <label className="block text-sm font-bold mb-2 text-foreground/80">Tahmini Tutar (TL) *</label>
                       <div className="relative">
-                        <span className="absolute left-4 top-1/2 -translate-y-1/2 font-black text-foreground/50">₺</span>
+                        <span className="absolute left-4 top-1/2 -translate-y-1/2 z-10 pointer-events-none font-black text-foreground/65">₺</span>
                         <Input name="amount" type="number" step="0.01" placeholder="Örn: 12500" required className="pl-10 text-xl font-bold" />
                       </div>
                     </div>

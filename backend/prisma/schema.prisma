@@ -24,6 +24,7 @@ model Vehicle {
   plate             String       @unique
   brand             String
   model             String       @default("-")
+  vehicleType       String?
   year              Int
   chassis           String?
   engine            String?
@@ -33,6 +34,7 @@ model Vehicle {
   ownership         String?      @default("Özmal (Güraks)")
   rentalCompany     String?
   insuranceDate     String?
+  kaskoDate         String?
   inspectionDate    String?
   nextMaintenanceKm Int?
   tireType          String?      @default("Yazlık")
@@ -61,6 +63,11 @@ model Vehicle {
   opetPrimaryProduct String?
   opetIsActive      Boolean?
   opetSyncedAt      DateTime?
+  registrationDocUrl String?
+  insuranceDocUrl    String?
+  kaskoDocUrl        String?
+  inspectionDocUrl   String?
+  photoUrls          String?
   isDemo            Boolean      @default(false)
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
@@ -68,17 +75,35 @@ model Vehicle {
 }
 
 model Assignment {
-  id          String   @id @default(uuid())
-  vehicleId   String
-  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id])
-  personnel   String
-  deliverer   String
-  startDate   DateTime
-  startKm     Int
-  endDate     DateTime?
-  endKm       Int?
-  status      String   @default("Aktif") // Aktif, İade Edildi
-  fuelLevel   String
+  id                  String    @id @default(uuid())
+  formNo              String?   @unique
+  operationType       String    @default("Teslim") // Teslim, Devir, İade
+  vehicleId           String
+  vehicle             Vehicle   @relation(fields: [vehicleId], references: [id])
+  personnel           String
+  personnelTitle      String?
+  personnelTcUnit     String?
+  deliverer           String
+  delivererTitle      String?
+  startDate           DateTime
+  startKm             Int
+  endDate             DateTime?
+  endKm               Int?
+  status              String    @default("Aktif") // Aktif, İade Edildi
+  fuelLevel           String
+  ttsHasTag           Boolean   @default(true)
+  ttsId               String?
+  gpsStatus           String    @default("Aktif") // Aktif, Pasif / Arızalı
+  driverLicenseUrl    String?
+  driverLicenseClass  String?
+  driverLicenseExpiry String?
+  checklistData       String?   // JSON: 24 control items (B/C/D/E)
+  tireSeason          String?   // Yaz, Kış, 4M
+  tireDetails         String?   // JSON: { sagOn, solOn, sagArka, solArka }
+  damageDetails       String?   // JSON: 1..7 descriptions
+  photoArchiveFolder  String?
+  photoChecklistData  String?   // JSON: slots 1..28 -> [{ url, capturedAt }]
+  totalPhotoCount     Int       @default(0)
   
   // Damage Tracking (can store URLs to images uploaded via Multer)
   exteriorNotes         String?
@@ -92,8 +117,10 @@ model Assignment {
   equipmentNotes        String?
   
   // Signature URLs
-  delivererSignature    String?  // URL to signature image
-  receiverSignature     String?  // URL to signature image
+  delivererSignature    String?   // URL to signature image
+  delivererSignedAt     DateTime?
+  receiverSignature     String?   // URL to signature image
+  receiverSignedAt      DateTime?
 
   isDemo      Boolean  @default(false)
   createdAt   DateTime @default(now())

@@ -6,6 +6,7 @@ import { Input } from '../components/ui/Input';
 import { ExportDropdown } from '../components/ui/ExportDropdown';
 import { exportToExcel } from '../utils/exportUtils';
 import { api } from '../services/api';
+import { comparePlates } from '../utils/vehicleStatus';
 import { useAuthStore } from '../store/authStore';
 
 type AccidentStatus = 'Tutanak Bekleniyor' | 'Eksper Aşamasında' | 'Serviste Onarımda' | 'Tamamlandı' | 'Pert';
@@ -38,7 +39,7 @@ export const Accidents = () => {
           api.get('/vehicles'),
           api.get('/accidents'),
         ]);
-        setActiveVehicles(vehRes.data || []);
+        setActiveVehicles([...(vehRes.data || [])].sort((a, b) => comparePlates(a.plate, b.plate)));
         setAccidents(accRes.data || []);
       } catch (err) {
         console.error('Kaza verileri yüklenemedi:', err);
@@ -365,7 +366,7 @@ export const Accidents = () => {
                     <div>
                       <label className="block text-sm font-bold mb-2 text-foreground/80">Tahmini Hasar (TL)</label>
                       <div className="relative">
-                        <span className="absolute left-4 top-1/2 -translate-y-1/2 font-black text-foreground/50">₺</span>
+                        <span className="absolute left-4 top-1/2 -translate-y-1/2 z-10 pointer-events-none font-black text-foreground/65">₺</span>
                         <Input name="amount" type="number" step="0.01" placeholder="0" className="pl-10 text-xl font-bold" />
                       </div>
                     </div>
